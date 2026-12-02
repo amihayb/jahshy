@@ -8,3 +8,6 @@ reference/
 .env.*
 google-oauth.json
 client_secret*.json
+
+# Release script with your GitHub token: never commit it
+release.bat

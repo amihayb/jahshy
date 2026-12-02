@@ -44,7 +44,7 @@ npm.cmd start       # build and run
 1. Bump `version` in `package.json` (e.g. 1.0.0 → 1.0.1) and commit.
 2. Once: make a GitHub token at https://github.com/settings/personal-access-tokens/new: fine-grained, repository
    `amihayb/jahshy` only, permission **Contents: Read and write**. Keep it out of git and chat.
-3. Quit Jahshy (dev and installed share the same data folder, and only one can run).
+3. The installed Jahshy can keep running (the build only writes to `release\`).
 4. Build and publish:
    ```powershell
    $env:GH_TOKEN = "<your token>"
@@ -52,6 +52,8 @@ npm.cmd start       # build and run
    ```
    This builds `release\Jahshy-Setup-<version>.exe` and publishes it with `latest.yml` as a GitHub release `v<version>`.
    Installed copies find it within 4 hours (or tray → Check for updates), download it quietly and ask to restart.
+
+Or put the token in `release.bat` (git-ignored, never commit it) and double-click it.
 
 `npm.cmd run dist` builds the installer into `release\` without publishing (to try it first).
 
