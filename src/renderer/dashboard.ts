@@ -1,13 +1,15 @@
 // The big dashboard: Today, Tasks (list + details side by side), Calendar, Settings.
 import "./panel.css";
 import "./dashboard.css";
+import "./notes.css";
 import type { AgendaEntry, DashApi, DashData, DashPage, TodayRow } from "../shared/types";
 import { createTaskUi, esc } from "./tasks-ui";
 import { createFocusBar } from "./focus-bar";
+import { createNotesUi } from "./notes-ui";
 
 const api = (window as unknown as { jahshy: DashApi }).jahshy;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const PAGES: DashPage[] = ["today", "tasks", "calendar", "settings"];
+const PAGES: DashPage[] = ["today", "tasks", "notes", "calendar", "settings"];
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const icon = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const LEFT = icon("M15 6l-6 6 6 6");
@@ -28,6 +30,15 @@ const ui = createTaskUi({
   signIn: () => api.signIn(),
 });
 
+const notes = createNotesUi({
+  api,
+  boardEl: $("note-board"),
+  editorEl: $("note-editor"),
+  emptyEl: $("note-empty"),
+  undoEl: $("note-undo"),
+  countEl: $("notes-count"),
+});
+
 const focusBar = createFocusBar($("focus-bar"), api, {
   idleButton: () => (data && connected(data) ? `🎯 Start focus (${data.settings.focusPreset.split("/")[0]} min)` : ""),
 });
@@ -38,6 +49,7 @@ function connected(d: DashData): boolean {
 
 // ---- pages -----------------------------------------------------------------------------
 function show(p: DashPage): void {
+  if (page === "notes" && p !== "notes") notes.flush();
   page = p;
   localStorage.setItem("page", p);
   if (data) render(data);
@@ -64,6 +76,9 @@ function render(d: DashData): void {
   badge.hidden = !urgent || !connected(d);
   badge.textContent = String(urgent);
   badge.classList.toggle("late", d.today.late.length > 0);
+  const nb = $("badge-notes");
+  nb.hidden = !d.notes.notes.length || !connected(d);
+  nb.textContent = String(d.notes.notes.length);
 
   for (const b of document.querySelectorAll<HTMLElement>(".nav")) b.classList.toggle("on", b.dataset.page === page);
   // Without b-list only Settings works; the other pages ask you to sign in.
@@ -73,6 +88,7 @@ function render(d: DashData): void {
   if (shown === "connect") renderConnect(d);
   else if (shown === "today") renderToday(d);
   else if (shown === "tasks") renderTasks(d);
+  else if (shown === "notes") renderNotes(d);
   else if (shown === "calendar") renderCalendar(d);
   else renderSettings(d);
 }
@@ -151,6 +167,13 @@ function renderTasks(d: DashData): void {
   if (img.getAttribute("src") !== t.pose) img.src = t.pose;
   // Mark the open task in the list.
   for (const r of $("list-body").querySelectorAll<HTMLElement>(".row")) r.classList.toggle("is-open", r.dataset.id === t.detail?.id);
+}
+
+// ---- Notes -------------------------------------------------------------------------------
+function renderNotes(d: DashData): void {
+  const img = $<HTMLImageElement>("note-pose");
+  if (img.getAttribute("src") !== d.tasks.pose) img.src = d.tasks.pose;
+  notes.render(d.notes);
 }
 
 // ---- Calendar ------------------------------------------------------------------------------
@@ -314,6 +337,7 @@ document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   const nav = t.closest<HTMLElement>(".nav, [data-go]");
   if (nav) return show((nav.dataset.page ?? nav.dataset.go) as DashPage);
+  if (t.closest("#page-notes") && notes.onClick(e)) return;
   const el = t.closest<HTMLElement>("[data-act]");
   if (!el || !data) return;
   // The Tasks page's own list and details handle their clicks.
@@ -325,6 +349,7 @@ document.addEventListener("click", (e) => {
   switch (act) {
     case "signIn": return api.signIn();
     case "signOut": return api.signOut();
+    case "newNote": return void notes.newNote();
     case "check": return api.check(id, true);
     case "openTask":
       if (!id) return;
@@ -402,13 +427,25 @@ document.addEventListener("change", (e) => {
   if ((el.id === "quiet-start" || el.id === "quiet-end") && data)
     api.setQuiet(data.settings.quietOn, $<HTMLInputElement>("quiet-start").value, $<HTMLInputElement>("quiet-end").value);
 });
+document.addEventListener("input", (e) => notes.onInput(e));
+document.addEventListener("focusout", (e) => {
+  if ((e.target as HTMLElement).id === "note-text") notes.flush();
+});
+window.addEventListener("blur", () => notes.flush());
 document.addEventListener("keydown", (e) => {
+  if (page === "notes" && notes.onKey(e)) return;
+  // Ctrl+N: new note.
+  if (e.ctrlKey && e.key.toLowerCase() === "n" && data && connected(data)) {
+    e.preventDefault();
+    show("notes");
+    return void notes.newNote();
+  }
   if (e.key === "Escape" && page === "tasks" && data?.tasks.detail) {
     if ((e.target as HTMLElement).closest?.("#detail input, #detail textarea")) return (e.target as HTMLElement).blur();
     api.open(null);
   }
-  // Ctrl+1..4 switch pages.
-  if (e.ctrlKey && e.key >= "1" && e.key <= "4") show(PAGES[Number(e.key) - 1]);
+  // Ctrl+1..5 switch pages.
+  if (e.ctrlKey && e.key >= "1" && e.key <= "5") show(PAGES[Number(e.key) - 1]);
 });
 
 api.onPage(show);

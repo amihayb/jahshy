@@ -183,3 +183,10 @@ Updated phases (replaces section 9 numbering after phase 5):
 | 9 | Installer, auto-update, release workflow |
 
 New estimate: about 6–8 working days in total.
+
+## 14. Notes (Tuti, 2026-12-02)
+b-list's sticky notes (`notes/{id}` in Firestore, plan in b-list PLAN.md §16) on a dashboard **Notes** page:
+board + open note side by side, rendered markdown, Edit for the plain text, saved as you type, conflict
+"Keep mine / Load theirs". No separate desktop sticky windows (decided). Code: `src/main/notes.ts` (fields, same as
+b-list `js/store.js`), `src/shared/markdown.ts` (copy of b-list `js/markdown.js`), `src/renderer/notes-ui.ts`,
+`BlistSource` notes listener. Tests: `test/notes.test.ts`.

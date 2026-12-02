@@ -1,6 +1,7 @@
 // Jahshy main process: tray icon, the small tasks panel, settings, start with Windows.
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { log } from "./log";
@@ -23,6 +24,8 @@ import { Calendars } from "./calendars";
 import { calendarView, sampleEvents, todayView } from "./dashboard";
 import { newEventUrl } from "./calendar-logic";
 import { localDate } from "./view";
+import { newNoteDoc, notePatch, NOTE_MAX, orderBetween, toNotes, type NoteDoc } from "./notes";
+import { PALETTE } from "./rules";
 import type { DashData, DashPage, Mood, PanelData } from "../shared/types";
 
 // Filled in by build.mjs from google-oauth.json (null when the file is missing: sample tasks).
@@ -35,7 +38,7 @@ const PANEL_H = 600;
 const MARGIN = 16;
 const HAPPY_MS = 4000;
 const BG = "#242424"; // b-list --panel
-const CARD_BG = "#6B6475"; // dusty violet: keep equal to --bg in src/renderer/card.css
+const CARD_BG = "#D2CCE3"; // lavender mist: keep equal to --bg in src/renderer/card.css
 
 // ---- crash reporting ---------------------------------------------------------
 process.on("uncaughtException", (e) => log("uncaught", e));
@@ -121,8 +124,10 @@ function panelData(view: ViewName = "panel"): PanelData {
   }
   const s = say[conn];
   if (s) Object.assign(d, { mood: s[0], pose: poseUrl(s[0]), line: s[1] });
-  d.focus = settings.focus;
-  return d;
+  const notes = toNotes(source.noteDocs(), source.user().toLowerCase());
+  // The panel's note: the one you picked, else the first (pinned first).
+  const noteId = notes.some((n) => n.id === settings.panelNoteId) ? settings.panelNoteId : (notes[0]?.id ?? "");
+  return { ...d, focus: settings.focus, mode: settings.panelMode, noteId, notes: { notes, palette: PALETTE, max: NOTE_MAX } };
 }
 
 function calEvents() {
@@ -142,6 +147,7 @@ function dashData(): DashData {
   return {
     tasks: panelData("dash"),
     today: todayView(lists, items, events, now, info.feeds.length > 0 || source.sample),
+    notes: { notes: toNotes(source.noteDocs(), source.user().toLowerCase()), palette: PALETTE, max: NOTE_MAX },
     calendar: calendarView(lists, items, events, calMonth, calSelected, now, info),
     settings: {
       startWithWindows: settings.startWithWindows,
@@ -773,6 +779,58 @@ ipcMain.on("dash:openTask", (_e, listId: string, id: string) => {
   pushDash();
 });
 ipcMain.on("dash:signOut", () => source.signOut());
+
+// Notes: the dashboard's Notes page and the panel's Notes mode (sticky notes, shared with b-list: notes.ts).
+let lastDeletedNote: { id: string; doc: NoteDoc } | null = null;
+const noteEdit = (id: string, patch: Parameters<typeof notePatch>[0]) => {
+  if (source.noteDocs().has(id)) source.writeNote(id, notePatch(patch, source.myName(), Date.now()));
+};
+for (const view of ["panel", "dash"] as const) {
+  const on = (ch: string, fn: (...args: any[]) => void) => ipcMain.on(`${view}:${ch}`, (_e, ...args) => fn(...args));
+  ipcMain.handle(`${view}:newNote`, () => {
+    const id = randomUUID();
+    const email = source.user().toLowerCase();
+    source.setNote(id, newNoteDoc(source.noteDocs().size, source.uid() ?? "", email, source.myName(), Date.now()));
+    if (view === "panel") setSetting("panelNoteId", id);
+    return id;
+  });
+  on("setNoteText", (id: string, text: string) => noteEdit(String(id), { text: String(text ?? "") }));
+  on("setNoteColor", (id: string, color: string) => {
+    if (PALETTE.includes(String(color))) noteEdit(String(id), { color: String(color) });
+  });
+  on("pinNote", (id: string, pin: boolean) => noteEdit(String(id), { pinned: !!pin }));
+  on("moveNote", (id: string, before: string, after: string) => {
+    const docs = source.noteDocs();
+    const at = (k: string) => (docs.has(k) ? docs.get(k)!.order ?? 0 : undefined);
+    const order = orderBetween(at(String(before)), at(String(after)));
+    if (order !== null && docs.has(String(id))) source.writeNote(String(id), { order });
+  });
+  on("deleteNote", (id: string, quiet: boolean) => {
+    const d = source.noteDocs().get(String(id));
+    if (!d) return;
+    if (!quiet) lastDeletedNote = { id: String(id), doc: { ...d } };
+    source.deleteNote(String(id));
+  });
+  on("openLink", (url: string) => {
+    if (typeof url === "string" && /^https?:\/\//i.test(url)) void shell.openExternal(url);
+  });
+  on("undoDeleteNote", () => {
+    if (lastDeletedNote) {
+      source.setNote(lastDeletedNote.id, lastDeletedNote.doc);
+      if (view === "panel") setSetting("panelNoteId", lastDeletedNote.id);
+    }
+    lastDeletedNote = null;
+  });
+}
+// Panel: Tasks or Notes, and which note.
+ipcMain.on("panel:setMode", (_e, mode: string) => {
+  setSetting("panelMode", mode === "notes" ? "notes" : "tasks");
+  pushPanel();
+});
+ipcMain.on("panel:setNote", (_e, id: string) => {
+  setSetting("panelNoteId", String(id ?? ""));
+  pushPanel();
+});
 ipcMain.on("dash:calMonth", (_e, month: string) => {
   if (/^\d{4}-\d{2}$/.test(String(month))) calMonth = String(month);
   pushDash();

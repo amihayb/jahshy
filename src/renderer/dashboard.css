@@ -134,3 +134,9 @@ h1 { margin: 0; font-size: 22px; font-weight: 700; }
 .pause-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; border-top: 1px solid var(--line); flex-wrap: wrap; font-size: 13.5px; }
 .pause-row span { margin-right: auto; }
 #set-dnd .opt { padding-left: 0; padding-right: 0; }
+
+/* Notes page layout (the cards, editor and markdown look are in notes.css, shared with the panel) */
+.nav .count { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--faint); }
+.notes-split { grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); }
+.note-board { padding: 2px; }
+.note-side { padding: 12px; }

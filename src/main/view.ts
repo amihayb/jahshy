@@ -60,7 +60,7 @@ export function panelView(
   look: (stats: { open: number; late: number; today: number; total: number }) => Look,
   posePath: (m: Mood) => string,
   extra: { status: string; sample: boolean; conn: PanelData["conn"]; user: string },
-): PanelData {
+): Omit<PanelData, "mode" | "noteId" | "notes"> {
   const list = lists.find((l) => l.id === listId) ?? lists[0];
   const today = localDate(new Date(now));
   const mine = items.filter((i) => i.list === list?.id).sort((a, b) => a.order - b.order);

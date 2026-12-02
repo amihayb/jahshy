@@ -43,6 +43,9 @@ export interface Settings {
   quietEnd: string;
   /** Pause everything until this time (ms), 0 = not paused. */
   pausedUntil: number;
+  /** The panel shows tasks or one note, and which note. */
+  panelMode: "tasks" | "notes";
+  panelNoteId: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -68,6 +71,8 @@ export const DEFAULT_SETTINGS: Settings = {
   quietStart: "22:00",
   quietEnd: "08:00",
   pausedUntil: 0,
+  panelMode: "tasks",
+  panelNoteId: "",
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");

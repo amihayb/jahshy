@@ -1,7 +1,7 @@
 /* Reminder card colours. If you change --bg, also change CARD_BG in src/main/index.ts (window background). */
-:root { --bg: #6B6475; --line: #7F788A; --text: #F3F3F3; --muted: #DADDE2; --faint: #C4C8CE; --acc: #4FC3B5; --danger: #FF9A8F;
-  --btn: rgba(255,255,255,.14); --btn-hover: rgba(255,255,255,.22); --btn-text: #F3F3F3; --primary: #4FC3B5; --primary-text: #111111;
-  --font: 'Segoe UI', Roboto, 'Noto Sans Hebrew', 'Arial Hebrew', system-ui, sans-serif; color-scheme: dark; }
+:root { --bg: #D2CCE3; --line: #BDB6D2; --text: #1E1E1E; --muted: #2F3338; --faint: #454A52; --acc: #4FC3B5; --danger: #D9534F;
+  --btn: rgba(0,0,0,.10); --btn-hover: rgba(0,0,0,.16); --btn-text: #1E1E1E; --primary: #1F8F83; --primary-text: #FFFFFF;
+  --font: 'Segoe UI', Roboto, 'Noto Sans Hebrew', 'Arial Hebrew', system-ui, sans-serif; color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }

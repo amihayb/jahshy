@@ -18,6 +18,7 @@
     </div>
     <button class="nav" type="button" data-page="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg><span>Today</span><span id="badge-today" class="badge" hidden></span></button>
     <button class="nav" type="button" data-page="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span>Tasks</span></button>
+    <button class="nav" type="button" data-page="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v10l-5 5H5zM14 19.5v-5h5M8.5 9h7M8.5 12.5h4"/></svg><span>Notes</span><span id="badge-notes" class="count" hidden></span></button>
     <button class="nav" type="button" data-page="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 2v4M16 2v4"/></svg><span>Calendar</span></button>
     <button class="nav" type="button" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
     <div id="focus-bar" class="fbar" hidden></div>
@@ -54,6 +55,27 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <section id="page-notes" class="page" hidden>
+      <header class="page-head">
+        <h1>Notes</h1>
+        <span id="notes-count" class="muted"></span>
+        <span class="grow"></span>
+        <button class="btn primary" type="button" data-act="newNote">+ New note</button>
+      </header>
+      <div class="split notes-split">
+        <div id="note-board" class="scroll note-board"></div>
+        <div class="col col-detail note-side">
+          <div id="note-editor" class="note-editor" hidden></div>
+          <div id="note-empty" class="empty">
+            <img id="note-pose" alt="">
+            <p>Pick a note, or write a new one.</p>
+            <p class="muted small">Same notes as in b-list on your phone.</p>
+          </div>
+        </div>
+      </div>
+      <div id="note-undo" class="note-undo" role="status" hidden></div>
     </section>
 
     <section id="page-calendar" class="page" hidden></section>

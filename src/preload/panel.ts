@@ -34,6 +34,16 @@ const api: PanelApi = {
   close: () => send("close"),
   openDash: () => send("openDash"),
   signIn: () => send("signIn"),
+  setMode: (m) => send("setMode", m),
+  setNote: (id) => send("setNote", id),
+  newNote: () => ipcRenderer.invoke("panel:newNote"),
+  setNoteText: (id, t) => send("setNoteText", id, t),
+  setNoteColor: (id, c) => send("setNoteColor", id, c),
+  pinNote: (id, on) => send("pinNote", id, on),
+  moveNote: (id, before, after) => send("moveNote", id, before, after),
+  deleteNote: (id, quiet) => send("deleteNote", id, !!quiet),
+  undoDeleteNote: () => send("undoDeleteNote"),
+  openLink: (url) => send("openLink", url),
 };
 
 contextBridge.exposeInMainWorld("jahshy", api);

@@ -116,9 +116,35 @@ export interface PanelData {
   detail: Detail | null;
   /** Focus mode, when running. */
   focus: FocusInfo | null;
+  /** The panel shows tasks, or one note. */
+  mode: PanelMode;
+  /** The note the panel shows ("" = none yet). */
+  noteId: string;
+  notes: NotesData;
 }
 
-export interface PanelApi {
+export type PanelMode = "tasks" | "notes";
+
+/** Writing notes: the dashboard's Notes page and the panel's Notes mode. */
+export interface NotesApi {
+  /** Resolves to the new note's id. */
+  newNote(): Promise<string>;
+  setNoteText(id: string, text: string): void;
+  setNoteColor(id: string, color: string): void;
+  pinNote(id: string, on: boolean): void;
+  moveNote(id: string, beforeId: string, afterId: string): void;
+  /** Empty notes you leave are removed quietly (no undo). */
+  deleteNote(id: string, quiet?: boolean): void;
+  undoDeleteNote(): void;
+  /** A link in a note, opened in your browser (http/https only). */
+  openLink(url: string): void;
+  openWeb(url?: string): void;
+}
+
+export interface PanelApi extends NotesApi {
+  /** Tasks or Notes, and which note (remembered after restart). */
+  setMode(mode: PanelMode): void;
+  setNote(id: string): void;
   onData(cb: (d: PanelData) => void): void;
   ready(): void;
   setList(id: string): void;
@@ -190,7 +216,7 @@ export interface CardApi {
 }
 
 // ---- dashboard ---------------------------------------------------------------------------
-export type DashPage = "today" | "tasks" | "calendar" | "settings";
+export type DashPage = "today" | "tasks" | "notes" | "calendar" | "settings";
 
 /** A task on the Today page, with the list it lives in. */
 export interface TodayRow extends Row {
@@ -270,14 +296,36 @@ export interface DashSettings {
   busy: string;
 }
 
+/** A note (sticky note) on the Notes page. The text is markdown; the page renders it. */
+export interface NoteInfo {
+  id: string;
+  text: string;
+  /** First line without markdown marks. */
+  title: string;
+  color: string;
+  pinned: boolean;
+  order: number;
+  /** How many other people it's shared with. */
+  shared: number;
+  /** "Edited by Tuti · 14:05" */
+  edited: string;
+}
+
+export interface NotesData {
+  notes: NoteInfo[];
+  palette: string[];
+  max: number;
+}
+
 export interface DashData {
   tasks: PanelData;
   today: TodayData;
+  notes: NotesData;
   calendar: CalendarData;
   settings: DashSettings;
 }
 
-export interface DashApi {
+export interface DashApi extends NotesApi {
   onData(cb: (d: DashData) => void): void;
   /** Main asks to show a page (from the tray menu, or after opening a task elsewhere). */
   onPage(cb: (p: DashPage) => void): void;

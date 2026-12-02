@@ -38,6 +38,10 @@ npm.cmd start       # build and run
 - Reminders: when a task's reminder time comes, a card pops up above the tray (Done / Snooze 10 min / Open).
   Ignored for 2 minutes, Jahshy gets impatient. Reminders that came while Jahshy wasn't running show once, as one card.
 - Drag a task by the dots on its left to reorder it (sub-tasks inside their group). The arrow on a group hides its sub-tasks.
+- Panel: the **Tasks / Notes** switch at the top. In Notes, pick one note in the header (or + New note) and the panel
+  shows only that note: tick its checkboxes, Edit for the markdown. Jahshy remembers the mode and the note.
+- Dashboard → **Notes** (Ctrl+3, Ctrl+N for a new note): b-list's sticky notes, synced live with the phone. Simple markdown,
+  tickable `- [ ]` checkboxes, a colour per note, pin, drag to reorder. Sharing a note is done in b-list.
 
 ## Release a new version
 

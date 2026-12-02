@@ -3,6 +3,7 @@
 // writes is decided in actions.ts with b-list's rules (rules.ts), so both behave the same.
 import type { Item, List } from "../shared/types";
 import { PALETTE, tagColorFor, type ItemDoc, type Patch } from "./rules";
+import type { NoteDoc } from "./notes";
 import { addDays, localDate } from "./view";
 
 export type SourceState = "sample" | "signedOut" | "signingIn" | "loading" | "ready" | "offline" | "error";
@@ -41,6 +42,14 @@ export interface TaskSource {
   addListTags(listId: string, tags: Record<string, string>): void;
   /** Renames a tag on a list and on its items, and patches one item, together. */
   renameTag(listId: string, from: string, to: string, itemId: string, patch: Patch): void;
+
+  /** Notes (sticky notes): noteId → document. */
+  noteDocs(): Map<string, NoteDoc>;
+  /** Merges the changed fields only. */
+  writeNote(id: string, patch: NoteDoc): void;
+  /** Creates (or puts back) a note with this id. */
+  setNote(id: string, doc: NoteDoc): void;
+  deleteNote(id: string): void;
 }
 
 /** Lists and items as the panel uses them. */
@@ -68,10 +77,16 @@ export class SampleSource implements TaskSource {
   readonly sample = true;
   private lists = new Map<string, ListDoc>();
   private items = new Map<string, Map<string, ItemDoc>>();
+  private notes = new Map<string, NoteDoc>();
   private listeners: (() => void)[] = [];
   private n = 0;
 
   constructor(now = Date.now()) {
+    const note = (id: string, text: string, color: string, order: number, pinned = false) =>
+      this.notes.set(id, { text, color, order, pinned, memberEmails: [""], updatedAt: now, updatedBy: "you" });
+    note("n1", "# Groceries\n- [ ] Milk\n- [x] Eggs\n- [ ] Bread", "#F2A65A", 1, true);
+    note("n2", "Wi-Fi at the office: **Blau-5G**\n\nSee https://b-lists.web.app", "#6CA8FF", 2);
+    note("n3", "## Ideas\n1. Jahshy wears a hat on Fridays\n2. *Sticky notes* on the desktop?", "#B794F6", 3);
     const today = localDate(new Date(now));
     const day = (k: number) => addDays(today, k);
     this.lists.set("tasks", { name: "Tasks", emoji: "💼", accent: "#6CA8FF", createdAt: 1, tags: { home: "#7BC47F", work: "#6CA8FF", "Robot head": "#B794F6", urgent: "#FF8A65" } });
@@ -140,6 +155,22 @@ export class SampleSource implements TaskSource {
       if (id !== itemId && d.tags?.includes(from)) d.tags = [...new Set(d.tags.map((x) => (x === from ? to : x)))];
     }
     this.write(listId, itemId, patch);
+  }
+
+  noteDocs(): Map<string, NoteDoc> { return this.notes; }
+  writeNote(id: string, patch: NoteDoc): void {
+    const d = this.notes.get(id);
+    if (!d) return;
+    this.notes.set(id, { ...d, ...patch });
+    this.changed();
+  }
+  setNote(id: string, doc: NoteDoc): void {
+    this.notes.set(id, doc);
+    this.changed();
+  }
+  deleteNote(id: string): void {
+    this.notes.delete(id);
+    this.changed();
   }
 }
 

@@ -7,6 +7,7 @@ import { collection, deleteDoc, deleteField, doc, FieldPath, getFirestore, onSna
 import { GoogleAuth, type GoogleClient } from "./auth";
 import { firebaseConfig } from "./firebase-config";
 import { log } from "./log";
+import type { NoteDoc } from "./notes";
 import type { ItemDoc, Patch } from "./rules";
 import type { ListDoc, SourceState, TaskSource } from "./source";
 
@@ -23,6 +24,7 @@ export class BlistSource implements TaskSource {
   private me: User | null = null;
   private lists = new Map<string, ListDoc>();
   private items = new Map<string, Map<string, ItemDoc>>();
+  private notes = new Map<string, NoteDoc>();
   private pending = new Set<string>();
   private unsubs: Unsubscribe[] = [];
   private itemUnsubs = new Map<string, Unsubscribe>();
@@ -90,6 +92,7 @@ export class BlistSource implements TaskSource {
   myName(): string { return (this.me?.displayName || this.me?.email || "you").split(" ")[0]; }
   listDocs(): Map<string, ListDoc> { return this.lists; }
   itemDocs(): Map<string, Map<string, ItemDoc>> { return this.items; }
+  noteDocs(): Map<string, NoteDoc> { return this.notes; }
   onChange(cb: () => void): void { this.listeners.push(cb); }
 
   private set(s: SourceState): void {
@@ -128,6 +131,7 @@ export class BlistSource implements TaskSource {
     this.itemUnsubs.clear();
     this.lists.clear();
     this.items.clear();
+    this.notes.clear();
     this.pending.clear();
   }
 
@@ -157,6 +161,20 @@ export class BlistSource implements TaskSource {
           this.changed();
         },
         (e) => this.fail("Couldn't read your lists", e),
+      ),
+    );
+    // Notes (sticky notes): yours and notes shared with you, like lists.
+    const nq = query(collection(this.db, "notes"), where("memberEmails", "array-contains", (u.email ?? "").toLowerCase()));
+    this.unsubs.push(
+      onSnapshot(
+        nq,
+        { includeMetadataChanges: true },
+        (snap) => {
+          this.track("notes", snap.metadata.hasPendingWrites);
+          this.notes = new Map(snap.docs.map((d) => [d.id, d.data() as NoteDoc]));
+          this.changed();
+        },
+        (e) => this.fail("Couldn't read your notes", e),
       ),
     );
   }
@@ -207,5 +225,25 @@ export class BlistSource implements TaskSource {
     }
     b.set(doc(this.db, "lists", listId, "items", itemId), patch, { merge: true });
     b.commit().catch((e) => this.fail("Couldn't rename", e));
+  }
+
+  // ---- notes ----------------------------------------------------------------------------
+  writeNote(id: string, patch: NoteDoc): void {
+    const d = this.notes.get(id);
+    if (d) this.notes.set(id, { ...d, ...patch }); // show it at once; the snapshot confirms
+    setDoc(doc(this.db, "notes", id), patch, { merge: true }).catch(this.failSave);
+    this.changed();
+  }
+
+  setNote(id: string, d: NoteDoc): void {
+    this.notes.set(id, d);
+    setDoc(doc(this.db, "notes", id), d).catch(this.failSave);
+    this.changed();
+  }
+
+  deleteNote(id: string): void {
+    this.notes.delete(id);
+    deleteDoc(doc(this.db, "notes", id)).catch(this.failSave);
+    this.changed();
   }
 }

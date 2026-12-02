@@ -1,7 +1,9 @@
 import "./panel.css";
+import "./notes.css";
 import type { PanelApi, PanelData } from "../shared/types";
 import { createTaskUi, esc } from "./tasks-ui";
 import { createFocusBar } from "./focus-bar";
+import { createNotesUi } from "./notes-ui";
 
 const api = (window as unknown as { jahshy: PanelApi }).jahshy;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -18,6 +20,16 @@ const ui = createTaskUi({
 });
 
 const focusBar = createFocusBar($("focus-bar"), api);
+
+// Notes mode: one note, picked in the header.
+const NEW_NOTE = "__new__";
+const notes = createNotesUi({
+  api,
+  editorEl: $("note-editor"),
+  emptyEl: $("note-empty"),
+  undoEl: $("note-undo"),
+  single: true,
+});
 
 // ---- render ---------------------------------------------------------------------------
 function render(d: PanelData): void {
@@ -42,11 +54,17 @@ function render(d: PanelData): void {
   st.classList.toggle("bad", d.conn === "error" || d.conn === "offline");
 
   const connected = d.conn === "ready" || d.conn === "sample";
-  const inDetail = connected && !!d.detail;
-  $("add").hidden = !connected || inDetail;
-  $<HTMLSelectElement>("list").hidden = !connected;
-  $("list-body").hidden = inDetail;
+  const noteMode = connected && d.mode === "notes";
+  const inDetail = connected && !noteMode && !!d.detail;
+  $("mode").hidden = !connected;
+  for (const b of $("mode").querySelectorAll<HTMLElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.mode === (noteMode ? "notes" : "tasks")));
+  $("add").hidden = !connected || inDetail || noteMode;
+  $<HTMLSelectElement>("list").hidden = !connected || noteMode;
+  $<HTMLSelectElement>("note-pick").hidden = !noteMode || !d.notes.notes.length;
+  $("list-body").hidden = inDetail || noteMode;
   $("detail").hidden = !inDetail;
+  $("note-pane").hidden = !noteMode;
+  if (noteMode) return renderNotes(d);
 
   if (!connected) {
     const busy = d.conn === "signingIn" || d.conn === "loading";
@@ -64,7 +82,40 @@ function render(d: PanelData): void {
   ui.renderList(d);
 }
 
+function renderNotes(d: PanelData): void {
+  const pick = $<HTMLSelectElement>("note-pick");
+  if (document.activeElement !== pick) {
+    pick.innerHTML =
+      d.notes.notes.map((n) => `<option value="${esc(n.id)}"${n.id === d.noteId ? " selected" : ""}>${esc(`${n.pinned ? "📌 " : ""}${n.title || "Empty note"}`)}</option>`).join("") +
+      `<option value="${NEW_NOTE}">+ New note</option>`;
+  }
+  notes.show(d.noteId || null);
+  notes.render(d.notes);
+}
+
 // ---- events -----------------------------------------------------------------------------
+$("mode").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-mode]");
+  if (!b) return;
+  notes.flush();
+  api.setMode(b.dataset.mode === "notes" ? "notes" : "tasks");
+});
+$<HTMLSelectElement>("note-pick").addEventListener("change", (e) => {
+  const v = (e.target as HTMLSelectElement).value;
+  if (v === NEW_NOTE) return void notes.newNote();
+  notes.show(v);
+  api.setNote(v);
+});
+$("note-pane").addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("[data-nnew]")) return void notes.newNote();
+  notes.onClick(e);
+});
+document.addEventListener("input", (e) => notes.onInput(e));
+document.addEventListener("focusout", (e) => {
+  if ((e.target as HTMLElement).id === "note-text") notes.flush();
+});
+window.addEventListener("blur", () => notes.flush());
+
 $("add").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>("new-title");
@@ -80,13 +131,15 @@ $<HTMLSelectElement>("list").addEventListener("change", (e) => {
 $("web").addEventListener("click", () => api.openDash());
 $("close").addEventListener("click", () => api.close());
 document.addEventListener("keydown", (e) => {
+  if (data?.mode === "notes" && notes.onKey(e)) return;
   if (e.key !== "Escape") return;
   if ((e.target as HTMLElement).closest?.("#detail input, #detail textarea")) return (e.target as HTMLElement).blur();
-  if (data?.detail) api.open(null);
+  if (data?.detail && data.mode !== "notes") api.open(null);
   else api.close();
 });
 
 api.onFocusAdd(() => {
+  if (data?.mode === "notes") api.setMode("tasks");
   api.open(null);
   $<HTMLInputElement>("new-title").focus();
 });

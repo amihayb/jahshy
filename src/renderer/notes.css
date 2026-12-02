@@ -1,0 +1,63 @@
+/* Notes: cards, the open note and rendered markdown. Used by the dashboard's Notes page and the panel's Notes mode.
+   Same look as b-list (css/app.css). */
+.note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; align-items: start; }
+.note-card { position: relative; max-height: 260px; overflow: hidden; cursor: pointer; border-radius: 8px; padding: 10px 12px 12px;
+  background: color-mix(in srgb, var(--nc) 14%, var(--surface)); border-top: 3px solid var(--nc); font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.note-card::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; pointer-events: none;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--nc) 14%, var(--surface))); }
+.note-card:hover { background: color-mix(in srgb, var(--nc) 20%, var(--surface)); }
+.note-card.is-open { outline: 2px solid var(--nc); outline-offset: -1px; }
+.note-flags { float: right; display: flex; gap: 2px; color: var(--nc); margin: -2px -4px 0 6px; }
+.note-flags svg { width: 15px; height: 15px; }
+.note-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.note-top { display: flex; align-items: center; gap: 6px; }
+.note-head { flex: 1; min-width: 0; margin: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-pin.on { color: var(--nc); }
+.note-mode { color: var(--nc); }
+.note-view, .note-text { flex: 1; min-height: 0; overflow-y: auto; border-radius: 8px; padding: 12px 14px; font-size: 14.5px; line-height: 1.5;
+  background: color-mix(in srgb, var(--nc) 10%, var(--surface)); border: 0; border-top: 3px solid var(--nc); color: var(--text); }
+.note-view { cursor: text; }
+.note-text { resize: none; font: inherit; font-size: 14.5px; line-height: 1.5; outline: none; }
+.md-hint { margin: 0; color: var(--faint); font-size: 11px; }
+.note-colors { display: flex; gap: 8px; flex-wrap: wrap; }
+.note-colors button { width: 26px; height: 26px; border-radius: 50%; border: 3px solid transparent; }
+.note-colors button[aria-pressed="true"] { border-color: var(--text); }
+.note-foot { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.icon-btn.danger { color: var(--danger); }
+.note-conflict { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 6px 6px 12px; border-radius: 8px; background: #3A3222; color: #F2C36B; font-size: 13px; }
+.note-undo { position: absolute; right: 24px; bottom: 20px; display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 8px; background: #333; box-shadow: 0 6px 18px rgba(0,0,0,.4); font-size: 14px; }
+.note-undo button { color: var(--link); font-weight: 700; }
+
+/* rendered markdown (same look as b-list) */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 8px; }
+.md h3, .md h4, .md h5 { margin: 10px 0 6px; color: var(--text); line-height: 1.3; }
+.md h3 { font-size: 17px; } .md h4 { font-size: 15.5px; } .md h5 { font-size: 14.5px; }
+.md ul, .md ol { margin: 0 0 8px; padding-inline-start: 20px; }
+.md li { margin: 2px 0; }
+.md li.md-task { list-style: none; margin-inline-start: -20px; display: flex; align-items: flex-start; gap: 8px; }
+.md li.md-task.done > span { color: var(--faint); text-decoration: line-through; }
+.md-check, .md-box { flex: none; width: 17px; height: 17px; margin-top: 2px; border-radius: 4px; border: 2px solid var(--nc, var(--muted)); display: inline-flex; align-items: center; justify-content: center; color: transparent; }
+.md-check svg { width: 11px; height: 11px; }
+.md-check.on, .md-box.on { background: var(--nc, var(--muted)); color: var(--bg); }
+.md blockquote { margin: 0 0 8px; padding-inline-start: 10px; border-inline-start: 3px solid var(--nc, var(--line)); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.md code { font-family: Consolas, 'Courier New', monospace; font-size: .9em; background: rgba(0,0,0,.3); border-radius: 4px; padding: 1px 4px; }
+.md a { color: var(--link); }
+
+/* Panel: Tasks / Notes switch and the one note */
+.mode-seg { display: inline-flex; gap: 2px; padding: 2px; margin: 0 0 4px 6px; border-radius: 8px; background: var(--surface-2); }
+.mode-seg button { min-height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.mode-seg button[aria-pressed="true"] { background: var(--sel); color: var(--text); }
+.mode-seg[hidden], .note-pane[hidden], .list-pick[hidden], .note-pane [hidden] { display: none !important; }
+.note-pane { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.note-pane .note-editor { gap: 8px; }
+.note-pane .note-head { font-size: 14px; }
+.note-pane .note-view, .note-pane .note-text { font-size: 14px; padding: 10px 12px; }
+.note-pane .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 14px; text-align: center; }
+.note-pane .empty p { margin: 0; }
+.note-pane .note-undo { right: 8px; bottom: 8px; }
+.note-editor .grow { flex: 1; }
+.note-pane .note-head { visibility: hidden; } /* the note's title is already in the header picker */

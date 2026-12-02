@@ -11,9 +11,15 @@
   <header class="head">
     <img id="pose" class="pose" alt="Jahshy">
     <div class="head-text">
+      <div id="mode" class="mode-seg" role="group" aria-label="Show" hidden>
+        <button type="button" data-mode="tasks" aria-pressed="true">Tasks</button>
+        <button type="button" data-mode="notes" aria-pressed="false">Notes</button>
+      </div>
       <div class="list-row">
         <label class="sr" for="list">List</label>
         <select id="list" class="list-pick"></select>
+        <label class="sr" for="note-pick">Note</label>
+        <select id="note-pick" class="list-pick" hidden></select>
       </div>
       <p id="line" class="line" aria-live="polite"></p>
     </div>
@@ -30,6 +36,15 @@
 
   <div id="list-body" class="scroll" role="list"></div>
   <div id="detail" class="scroll detail" hidden></div>
+  <div id="note-pane" class="note-pane" hidden>
+    <div id="note-editor" class="note-editor" hidden></div>
+    <div id="note-empty" class="empty">
+      <p>No notes yet.</p>
+      <button class="btn primary" type="button" data-nnew>+ New note</button>
+      <p class="muted small">Notes sync with b-list on your phone.</p>
+    </div>
+    <div id="note-undo" class="note-undo" role="status" hidden></div>
+  </div>
 
   <form id="add" class="add">
     <label class="sr" for="new-title">New task</label>
