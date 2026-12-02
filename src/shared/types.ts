@@ -1,6 +1,6 @@
 // Types shared by main, preloads and renderers.
-import type { AgendaEntry, MonthCell } from "../main/calendar-logic";
-export type { AgendaEntry, MonthCell };
+import type { AgendaEntry, DayBlock, DayChip, MonthCell, WeekDay } from "../main/calendar-logic";
+export type { AgendaEntry, DayBlock, DayChip, MonthCell, WeekDay };
 
 /** A b-list list (lists/{id}). */
 export interface List {
@@ -243,9 +243,12 @@ export interface TodayData {
   doneWeek: number;
 }
 
+export type FeedSource = "google" | "outlook" | "other";
+
 export interface FeedInfo {
   id: string;
   name: string;
+  source: FeedSource;
   ok: boolean;
   error: string;
   count: number;
@@ -263,6 +266,10 @@ export interface CalendarData {
   selectedLabel: string;
   today: string;
   weeks: MonthCell[][];
+  /** The week around the selected day (Sunday first), for the Week and Day views. */
+  week: WeekDay[];
+  /** "29 Nov – 5 Dec 2026" */
+  weekLabel: string;
   agenda: AgendaEntry[];
   feeds: FeedInfo[];
   syncing: boolean;

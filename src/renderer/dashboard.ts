@@ -2,7 +2,7 @@
 import "./panel.css";
 import "./dashboard.css";
 import "./notes.css";
-import type { AgendaEntry, DashApi, DashData, DashPage, TodayRow } from "../shared/types";
+import type { AgendaEntry, DashApi, DashData, DashPage, TodayRow, WeekDay } from "../shared/types";
 import { createTaskUi, esc } from "./tasks-ui";
 import { createFocusBar } from "./focus-bar";
 import { createNotesUi } from "./notes-ui";
@@ -147,7 +147,7 @@ function renderToday(d: DashData): void {
       </div>
       <div class="card pane scroll">
         <h2 class="section">Calendar today</h2>
-        ${t.hasCalendar ? agendaHtml(t.events, "No events today.") : `<p class="muted pad-empty">Add your Google Calendar in <button class="link-like" type="button" data-go="settings">Settings</button> to see your day here.</p>`}
+        ${t.hasCalendar ? agendaHtml(t.events, "No events today.") : `<p class="muted pad-empty">Add your Google or Outlook calendar in <button class="link-like" type="button" data-go="settings">Settings</button> to see your day here.</p>`}
       </div>
     </div>`;
 }
@@ -177,6 +177,20 @@ function renderNotes(d: DashData): void {
 }
 
 // ---- Calendar ------------------------------------------------------------------------------
+type CalView = "month" | "week" | "day";
+let calView: CalView = (["month", "week", "day"] as const).find((v) => v === localStorage.getItem("calView")) ?? "month";
+/** Pixels per hour in the Week and Day time grid (matches --hour in dashboard.css). */
+const HOUR_PX = 48;
+/** The time grid scrolls to the morning (or to now) once each time it opens. */
+let gridScrolled = false;
+
+function setCalView(v: CalView): void {
+  calView = v;
+  localStorage.setItem("calView", v);
+  gridScrolled = false;
+  if (data) render(data);
+}
+
 function calendarSkeleton(): void {
   const box = $("page-calendar");
   if (box.dataset.built) return;
@@ -187,12 +201,20 @@ function calendarSkeleton(): void {
       <h1 id="cal-month"></h1>
       <button class="icon-btn" type="button" data-act="next" aria-label="Next month">${RIGHT}</button>
       <button class="btn ghost" type="button" data-act="today">Today</button>
+      <div class="seg" role="group" aria-label="Calendar view">
+        <button type="button" data-act="calView" data-view="month">Month</button><button type="button" data-act="calView" data-view="week">Week</button><button type="button" data-act="calView" data-view="day">Day</button>
+      </div>
       <span class="grow"></span>
       <span id="cal-sync" class="muted small"></span>
       <button id="cal-sync-btn" class="icon-btn" type="button" data-act="sync" title="Refresh calendars" aria-label="Refresh calendars">${SYNC}</button>
     </header>
     <div class="cal-split">
-      <div class="month">
+      <div id="cal-time" class="tg" hidden>
+        <div id="tg-head" class="tg-row tg-head"></div>
+        <div id="tg-allday" class="tg-row tg-allday"></div>
+        <div id="tg-scroll" class="tg-scroll"></div>
+      </div>
+      <div id="cal-monthbox" class="month">
         <div class="dow">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((x) => `<span>${x}</span>`).join("")}</div>
         <div id="cal-grid" class="grid-month"></div>
       </div>
@@ -218,7 +240,14 @@ function calendarSkeleton(): void {
 function renderCalendar(d: DashData): void {
   calendarSkeleton();
   const c = d.calendar;
-  $("cal-month").textContent = c.monthLabel;
+  $("cal-month").textContent = calView === "month" ? c.monthLabel : calView === "week" ? c.weekLabel : c.selectedLabel;
+  for (const b of $("page-calendar").querySelectorAll<HTMLElement>(".seg button")) b.classList.toggle("on", b.dataset.view === calView);
+  const unit = calView === "month" ? "month" : calView;
+  $("page-calendar").querySelector('[data-act="prev"]')!.setAttribute("aria-label", `Previous ${unit}`);
+  $("page-calendar").querySelector('[data-act="next"]')!.setAttribute("aria-label", `Next ${unit}`);
+  $("cal-monthbox").hidden = calView !== "month";
+  $("cal-time").hidden = calView === "month";
+  if (calView !== "month") renderTimeGrid(calView === "week" ? c.week : c.week.filter((x) => x.selected), calView);
   $("cal-sync").textContent = c.feeds.length ? (c.syncing ? "Updating..." : c.synced) : d.settings.sample ? "Sample events" : "";
   $("cal-sync-btn").classList.toggle("spin", c.syncing);
   $("cal-grid").innerHTML = c.weeks
@@ -232,10 +261,79 @@ function renderCalendar(d: DashData): void {
     )
     .join("");
   $("cal-day").textContent = c.selected === c.today ? `Today · ${c.selectedLabel}` : c.selectedLabel;
-  const hint = !c.feeds.length && !d.settings.sample ? `<p class="muted small">Only b-list due dates so far. Add your Google Calendar in <button class="link-like" type="button" data-go="settings">Settings</button>.</p>` : "";
+  const hint = !c.feeds.length && !d.settings.sample ? `<p class="muted small">Only b-list due dates so far. Add your Google or Outlook calendar in <button class="link-like" type="button" data-go="settings">Settings</button>.</p>` : "";
   $("cal-agenda").innerHTML = agendaHtml(c.agenda, "Nothing on this day.") + hint;
   const list = d.tasks.lists.find((l) => l.id === d.tasks.listId);
   $("cal-task-list").textContent = list ? `Goes to ${list.emoji} ${list.name}` : "";
+}
+
+/** Week (7 columns) or Day (1 column): day headers, all-day row, then 24 hours with events placed by time. */
+function renderTimeGrid(days: WeekDay[], view: CalView): void {
+  const cols = `style="--cols:${days.length}"`;
+  const head = $("tg-head");
+  const allDay = $("tg-allday");
+  head.setAttribute("style", `--cols:${days.length}`);
+  allDay.setAttribute("style", `--cols:${days.length}`);
+  head.innerHTML =
+    `<span class="tg-gutter"></span>` +
+    days
+      .map(
+        (d) => `<button class="tg-dayhead ${d.today ? "today" : ""} ${d.selected && view === "week" ? "sel" : ""}" type="button" data-act="${view === "week" ? "openDay" : "day"}" data-date="${d.date}" title="${view === "week" ? "Open this day" : ""}">
+          <span>${d.dow}</span><b class="num">${d.day}</b></button>`,
+      )
+      .join("");
+  allDay.innerHTML =
+    `<span class="tg-gutter muted">all day</span>` +
+    days
+      .map(
+        (d) => `<div class="tg-adcell">${d.allDay
+          .map((c) =>
+            c.task
+              ? `<button class="lab lab-task ${c.checked ? "is-done" : ""}" type="button" style="--c:${esc(c.color)}" data-act="openTask" data-id="${esc(c.id ?? "")}" data-list="${esc(c.listId ?? "")}" title="Due: ${esc(c.title)}" dir="auto">${esc(c.title)}</button>`
+              : `<span class="lab" style="--c:${esc(c.color)}" title="${esc(c.title)}" dir="auto">${esc(c.title)}</span>`,
+          )
+          .join("")}</div>`,
+      )
+      .join("");
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const hours = Array.from({ length: 24 }, (_, h) => `<span class="tg-hour" style="top:${h * HOUR_PX}px">${h ? `${String(h).padStart(2, "0")}:00` : ""}</span>`).join("");
+  const scroll = $("tg-scroll");
+  scroll.innerHTML = `<div class="tg-body" ${cols}>
+    <div class="tg-gutter tg-hours">${hours}</div>
+    ${days
+      .map(
+        (d) => `<div class="tg-col ${d.today ? "today" : ""}" data-act="day" data-date="${d.date}">
+          ${d.timed
+            .map(
+              (b) => `<div class="tg-ev ${b.now ? "now" : ""} ${b.past ? "past" : ""} ${b.height < 40 ? "short" : ""}" title="${esc(b.tip)}"
+                style="--c:${esc(b.color)};top:${(b.top / 60) * HOUR_PX}px;height:${(b.height / 60) * HOUR_PX - 2}px;left:calc(${(b.lane / b.lanes) * 100}% + 2px);width:calc(${100 / b.lanes}% - 4px)">
+                <span class="tg-ev-title" dir="auto">${esc(b.title)}</span><span class="tg-ev-time">${esc(b.time)}</span></div>`,
+            )
+            .join("")}
+          ${d.today ? `<div class="tg-now" style="top:${(nowMin / 60) * HOUR_PX}px"></div>` : ""}
+        </div>`,
+      )
+      .join("")}
+  </div>`;
+  if (!gridScrolled && scroll.clientHeight) {
+    gridScrolled = true;
+    const showsToday = days.some((d) => d.today);
+    scroll.scrollTop = Math.max(0, ((showsToday ? Math.max(0, nowMin - 90) : 7 * 60) / 60) * HOUR_PX);
+  }
+}
+
+function shiftDay(date: string, n: number): string {
+  const d = new Date(date + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function calStep(n: number): void {
+  if (!data) return;
+  const c = data.calendar;
+  if (calView === "month") api.calMonth(shiftMonth(c.month, n));
+  else api.calSelect(shiftDay(c.selected, calView === "week" ? 7 * n : n));
 }
 
 // ---- Settings ------------------------------------------------------------------------------
@@ -261,14 +359,17 @@ function settingsSkeleton(): void {
         <div class="pause-row" id="pause-row"></div>
       </div>
       <div class="card pad">
-        <div class="set-title">Google Calendar</div>
-        <p class="muted small">Jahshy shows your events on Today and Calendar. It reads your calendar's secret iCal link (read-only).
-          In Google Calendar on the web: Settings ⚙ → your calendar → <b>Integrate calendar</b> → copy <b>Secret address in iCal format</b>.
-          The link works like a password: Jahshy keeps it encrypted on this PC and never shows it again.</p>
+        <div class="set-title">Calendars</div>
+        <p class="muted small">Jahshy shows your events on Today and Calendar, all calendars together. It reads each calendar's .ics link (read-only).</p>
+        <ul class="muted small feed-how">
+          <li><span class="dot src-google"></span><b>Google</b>: Google Calendar on the web → Settings ⚙ → your calendar → <b>Integrate calendar</b> → copy <b>Secret address in iCal format</b>.</li>
+          <li><span class="dot src-outlook"></span><b>Outlook</b>: Outlook on the web → Settings ⚙ → Calendar → <b>Shared calendars</b> → <b>Publish a calendar</b> → pick the calendar and <b>Can view all details</b> → Publish → copy the <b>ICS</b> link.</li>
+        </ul>
+        <p class="muted small">          The link works like a password: Jahshy keeps it encrypted on this PC and never shows it again.</p>
         <div id="set-feeds"></div>
         <form id="feed-form" class="feed-form">
           <input id="feed-name" type="text" placeholder="Name (e.g. Personal)" maxlength="60" autocomplete="off">
-          <input id="feed-url" type="password" placeholder="Secret address in iCal format" autocomplete="off" spellcheck="false">
+          <input id="feed-url" type="password" placeholder="Calendar link (Google secret iCal or Outlook ICS)" autocomplete="off" spellcheck="false">
           <button class="btn primary" type="submit">Add calendar</button>
         </form>
         <p id="feed-msg" class="small" aria-live="polite"></p>
@@ -320,6 +421,7 @@ function renderSettings(d: DashData): void {
     ? `<ul class="feeds">${feeds
         .map(
           (f) => `<li><span class="dot ${f.pending ? "" : f.ok ? "ok" : "bad"}"></span><b dir="auto">${esc(f.name)}</b>
+            ${f.source !== "other" ? `<span class="src-tag src-${f.source}">${f.source === "google" ? "Google" : "Outlook"}</span>` : ""}
             <span class="muted small">${f.pending ? "Loading..." : f.ok ? `${f.count} events` : esc(f.error)}</span><span class="grow"></span>
             <button class="link danger" type="button" data-act="removeFeed" data-id="${esc(f.id)}">Remove</button></li>`,
         )
@@ -355,8 +457,12 @@ document.addEventListener("click", (e) => {
       if (!id) return;
       api.openTask(listId, id);
       return show("tasks");
-    case "prev": return api.calMonth(shiftMonth(data.calendar.month, -1));
-    case "next": return api.calMonth(shiftMonth(data.calendar.month, 1));
+    case "prev": return calStep(-1);
+    case "next": return calStep(1);
+    case "calView": return setCalView(el.dataset.view as CalView);
+    case "openDay":
+      api.calSelect(el.dataset.date!);
+      return setCalView("day");
     case "today": return api.calSelect(data.calendar.today);
     case "day": return api.calSelect(el.dataset.date!);
     case "sync": return api.syncCalendars();

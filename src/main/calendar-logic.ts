@@ -1,5 +1,43 @@
-// Google Calendar (secret iCal link) → plain events. From Nibbi (reference/Nibi). Pure, unit-tested in test/calendar.test.ts.
+// Calendar feeds (Google secret iCal link, Outlook published ICS link) → plain events. From Nibbi (reference/Nibi). Pure, unit-tested in test/calendar.test.ts.
 import ICAL from "ical.js";
+import type { FeedSource } from "../shared/types";
+
+// ---- feed links ----
+const OUTLOOK_HOSTS = new Set(["outlook.office365.com", "outlook.office.com", "outlook.live.com"]);
+/** Event colours per source, so you can tell the calendars apart. */
+export const SOURCE_COLOR: Record<FeedSource, string> = { google: "#9EC4FF", outlook: "#C9A7FF", other: "#8FD8C8" };
+
+export function feedSource(url: string): FeedSource {
+  try {
+    const h = new URL(url).hostname;
+    if (h === "calendar.google.com") return "google";
+    if (OUTLOOK_HOSTS.has(h)) return "outlook";
+  } catch {
+    /* fall through */
+  }
+  return "other";
+}
+
+/**
+ * A Google "secret address in iCal format", an Outlook published-calendar ICS link, or another https .ics link.
+ * Outlook shows an HTML and an ICS link side by side: a pasted HTML one is turned into the ICS one.
+ */
+export function validFeedUrl(raw: string): string | null {
+  let u = raw.trim();
+  if (u.startsWith("webcal://")) u = "https://" + u.slice(9);
+  try {
+    const url = new URL(u);
+    if (url.protocol !== "https:") return null;
+    if (url.hostname === "calendar.google.com" && !url.pathname.includes("/ical/")) return null;
+    if (OUTLOOK_HOSTS.has(url.hostname)) {
+      if (!url.pathname.includes("/calendar/")) return null;
+      if (url.pathname.endsWith(".html")) url.pathname = url.pathname.slice(0, -5) + ".ics";
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 
 export interface CalEvent {
   /** Stable per occurrence: uid + start time. */
@@ -10,6 +48,32 @@ export interface CalEvent {
   allDay: boolean;
   /** "Free" events (TRANSP:TRANSPARENT) don't count as busy. */
   free: boolean;
+  /** The event's UID, to spot the same meeting in two calendars. */
+  uid?: string;
+  /** Colour of the calendar it came from (Google / Outlook); default blue. */
+  color?: string;
+}
+
+/**
+ * Feeds merged into one list, sorted by start. The same meeting in two calendars (same UID and start,
+ * or same title, start and end) is kept once: the first feed's copy wins.
+ */
+export function mergeEvents(feeds: CalEvent[][]): CalEvent[] {
+  const seen = new Set<string>();
+  const out: CalEvent[] = [];
+  for (const evs of feeds) {
+    const mine: string[] = [];
+    for (const e of evs) {
+      const ids = [`t:${e.title.toLowerCase()}|${e.start}|${e.end}`];
+      if (e.uid) ids.push(`u:${e.uid}|${e.start}`);
+      if (ids.some((k) => seen.has(k))) continue;
+      mine.push(...ids);
+      out.push(e);
+    }
+    // Only across feeds: two events in one calendar that look alike are both real.
+    for (const k of mine) seen.add(k);
+  }
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /**
@@ -43,6 +107,7 @@ export function parseIcs(text: string, from: number, to: number): CalEvent[] {
     if (String(ev.component.getFirstPropertyValue("status") ?? "").toUpperCase() === "CANCELLED") return;
     out.push({
       key: `${ev.uid}@${s}`,
+      uid: ev.uid,
       title: (ev.summary || "Busy").trim(),
       start: s,
       end: e,
@@ -148,7 +213,7 @@ export function agenda(events: CalEvent[], tasks: CalTask[], day: string, now: n
     kind: "event",
     time: e.allDay ? "All day" : `${fmtTime(e.start)}–${fmtTime(e.end)}`,
     title: e.title,
-    color: EVENT_COLOR,
+    color: e.color ?? EVENT_COLOR,
     now: !e.allDay && e.start <= now && now < e.end,
     past: !e.allDay && e.end <= now,
   }));
@@ -171,7 +236,7 @@ export function monthGrid(events: CalEvent[], tasks: CalTask[], month: string, s
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + i);
       const date = dayStr(d);
       const labels = [
-        ...eventsOn(events, d).map((e) => ({ title: e.title, tip: e.allDay ? e.title : `${fmtTime(e.start)} ${e.title}`, color: EVENT_COLOR, task: false })),
+        ...eventsOn(events, d).map((e) => ({ title: e.title, tip: e.allDay ? e.title : `${fmtTime(e.start)} ${e.title}`, color: e.color ?? EVENT_COLOR, task: false })),
         ...tasks.filter((t) => t.due === date && !t.checked).map((t) => ({ title: t.title, tip: `Due: ${t.title}`, color: t.color, task: true })),
       ];
       row.push({ date, day: d.getDate(), inMonth: d.getMonth() === m - 1, today: date === today, selected: date === selected, labels: labels.slice(0, 3), more: Math.max(0, labels.length - 3) });
@@ -179,6 +244,114 @@ export function monthGrid(events: CalEvent[], tasks: CalTask[], month: string, s
     weeks.push(row);
   }
   return weeks;
+}
+
+// ---- Week and Day views: a time grid (minutes from midnight), all-day events and due tasks on top ----
+export interface DayBlock {
+  title: string;
+  /** "10:00–11:30 Title" (hover). */
+  tip: string;
+  time: string;
+  color: string;
+  /** Minutes from midnight, clipped to this day. */
+  top: number;
+  height: number;
+  /** Side-by-side columns for overlapping events. */
+  lane: number;
+  lanes: number;
+  now: boolean;
+  past: boolean;
+}
+
+export interface DayChip {
+  title: string;
+  color: string;
+  task: boolean;
+  id?: string;
+  listId?: string;
+  checked?: boolean;
+}
+
+export interface WeekDay {
+  date: string;
+  /** "Sun" */
+  dow: string;
+  day: number;
+  today: boolean;
+  selected: boolean;
+  allDay: DayChip[];
+  timed: DayBlock[];
+}
+
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const minsOf = (ms: number) => {
+  const d = new Date(ms);
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+/** Timed events of one local day as blocks, overlapping ones side by side. */
+export function dayBlocks(events: CalEvent[], day: Date, now: number): DayBlock[] {
+  const start = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+  const blocks = eventsOn(events, day)
+    .filter((e) => !e.allDay)
+    .map<DayBlock>((e) => {
+      const top = e.start <= start ? 0 : minsOf(e.start);
+      const bottom = e.end >= end ? 1440 : minsOf(e.end);
+      const time = `${fmtTime(e.start)}–${fmtTime(e.end)}`;
+      return { title: e.title, tip: `${time} ${e.title}`, time, color: e.color ?? EVENT_COLOR, top, height: Math.max(15, bottom - top), lane: 0, lanes: 1, now: e.start <= now && now < e.end, past: e.end <= now };
+    })
+    .sort((a, b) => a.top - b.top || b.height - a.height);
+  // Groups of events that overlap each other share the width; each takes the first free lane.
+  let group: DayBlock[] = [];
+  let groupEnd = -1;
+  const close = () => {
+    const n = Math.max(1, ...group.map((b) => b.lane + 1));
+    for (const b of group) b.lanes = n;
+    group = [];
+  };
+  for (const b of blocks) {
+    if (b.top >= groupEnd) {
+      close();
+      groupEnd = -1;
+    }
+    const busy = new Set(group.filter((g) => g.top + g.height > b.top).map((g) => g.lane));
+    let lane = 0;
+    while (busy.has(lane)) lane++;
+    b.lane = lane;
+    group.push(b);
+    groupEnd = Math.max(groupEnd, b.top + b.height);
+  }
+  close();
+  return blocks;
+}
+
+/** The week (Sunday first) around `selected`: each day's all-day events, due tasks and timed blocks. */
+export function weekDays(events: CalEvent[], tasks: CalTask[], selected: string, today: string, now: number): WeekDay[] {
+  const sel = new Date(selected + "T12:00:00");
+  const out: WeekDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate() - sel.getDay() + i);
+    const date = dayStr(d);
+    out.push({
+      date,
+      dow: DOW[d.getDay()],
+      day: d.getDate(),
+      today: date === today,
+      selected: date === selected,
+      allDay: [
+        ...eventsOn(events, d)
+          .filter((e) => e.allDay)
+          .map<DayChip>((e) => ({ title: e.title, color: e.color ?? EVENT_COLOR, task: false })),
+        ...tasks
+          .filter((t) => t.due === date)
+          .sort((a, b) => Number(a.checked) - Number(b.checked))
+          .map<DayChip>((t) => ({ title: t.title, color: t.color, task: true, id: t.id, listId: t.listId, checked: t.checked })),
+      ],
+      timed: dayBlocks(events, d, now),
+    });
+  }
+  return out;
 }
 
 /** A link that opens Google Calendar with a new event filled in (you press Save there). No time = all day. */

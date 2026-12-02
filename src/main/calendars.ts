@@ -1,11 +1,12 @@
-// Google Calendar feeds (secret iCal links). The links are like passwords: kept encrypted with
+// Calendar feeds: Google's secret iCal link and Outlook's published ICS link (read-only).
+// Both are plain .ics links. The links are like passwords: kept encrypted with
 // Windows' data protection (safeStorage) in calendars.bin, never logged, never sent to a window.
 import { app, net, safeStorage } from "electron";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./log";
-import { parseIcs, type CalEvent } from "./calendar-logic";
+import { feedSource, mergeEvents, parseIcs, SOURCE_COLOR, validFeedUrl, type CalEvent } from "./calendar-logic";
 import type { FeedInfo } from "../shared/types";
 
 interface Feed {
@@ -22,20 +23,6 @@ interface FeedState {
 
 const SYNC_MS = 15 * 60_000;
 const file = () => join(app.getPath("userData"), "calendars.bin");
-
-/** A Google "secret address in iCal format", or another https .ics link. */
-export function validFeedUrl(raw: string): string | null {
-  let u = raw.trim();
-  if (u.startsWith("webcal://")) u = "https://" + u.slice(9);
-  try {
-    const url = new URL(u);
-    if (url.protocol !== "https:") return null;
-    if (url.hostname === "calendar.google.com" && !url.pathname.includes("/ical/")) return null;
-    return url.href;
-  } catch {
-    return null;
-  }
-}
 
 export class Calendars {
   private feeds: Feed[] = [];
@@ -66,7 +53,7 @@ export class Calendars {
     return {
       feeds: this.feeds.map((f) => {
         const s = this.state.get(f.id);
-        return { id: f.id, name: f.name, ok: s?.ok ?? false, error: s?.error ?? "", count: s?.count ?? 0, pending: !s };
+        return { id: f.id, name: f.name, source: feedSource(f.url), ok: s?.ok ?? false, error: s?.error ?? "", count: s?.count ?? 0, pending: !s };
       }),
       syncedAt: this.syncedAt,
       syncing: this.syncing,
@@ -77,7 +64,7 @@ export class Calendars {
   /** Returns an error message, or "" when the feed was added. */
   add(name: string, rawUrl: string): string {
     const url = validFeedUrl(rawUrl);
-    if (!url) return "That doesn't look like a calendar link. In Google Calendar use “Secret address in iCal format”.";
+    if (!url) return "That doesn't look like a calendar link. Use Google's “Secret address in iCal format” or Outlook's published ICS link.";
     if (!safeStorage.isEncryptionAvailable()) return "Windows can't encrypt the link on this PC, so Jahshy won't store it.";
     if (this.feeds.some((f) => f.url === url)) return "That calendar is already here.";
     this.feeds.push({ id: randomUUID(), name: name.trim().slice(0, 60) || "Calendar", url });
@@ -101,24 +88,25 @@ export class Calendars {
     // From two months back to a year ahead: enough for the month view.
     const from = new Date(now.getFullYear(), now.getMonth() - 2, 1).getTime();
     const to = new Date(now.getFullYear() + 1, now.getMonth() + 1, 1).getTime();
-    const all: CalEvent[] = [];
+    const perFeed: CalEvent[][] = [];
     for (const f of this.feeds) {
+      const color = SOURCE_COLOR[feedSource(f.url)];
       try {
         const res = await net.fetch(f.url, { headers: { Accept: "text/calendar" } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const evs = parseIcs(await res.text(), from, to).map((e) => ({ ...e, key: `${f.id}:${e.key}` }));
-        all.push(...evs);
+        const evs = parseIcs(await res.text(), from, to).map((e) => ({ ...e, key: `${f.id}:${e.key}`, color }));
+        perFeed.push(evs);
         this.state.set(f.id, { ok: true, error: "", count: evs.length });
       } catch (e) {
         // Only the feed's name in the log, never its link.
         const msg = (e as Error).message.replace(/https?:\/\/\S+/g, "<link>");
         log(`calendar "${f.name}": sync failed`, msg);
-        this.state.set(f.id, { ok: false, error: msg.includes("HTTP 404") ? "Link not found (was it reset?)" : "Couldn't load it", count: 0 });
+        this.state.set(f.id, { ok: false, error: /HTTP 40[34]/.test(msg) ? "Link not found (was it reset or unpublished?)" : "Couldn't load it", count: 0 });
         // Keep this feed's previous events while offline.
-        all.push(...this.events.filter((x) => x.key.startsWith(f.id + ":")));
+        perFeed.push(this.events.filter((x) => x.key.startsWith(f.id + ":")));
       }
     }
-    this.events = all.sort((a, b) => a.start - b.start);
+    this.events = mergeEvents(perFeed);
     this.syncedAt = Date.now();
     this.syncing = false;
     this.changed();

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calTasks, calendarView, shiftMonth, todayView, weekStart } from "../src/main/dashboard";
+import { calTasks, calendarView, shiftMonth, todayView, weekLabel, weekStart } from "../src/main/dashboard";
 import type { Item, List } from "../src/shared/types";
 
 const now = new Date(2026, 11, 2, 15, 0).getTime(); // Wed 2 Dec 2026, 15:00
@@ -56,4 +56,10 @@ test("calendar: due dates in the list's colour, selected day agenda", () => {
 test("shift month across years", () => {
   assert.equal(shiftMonth("2026-12", 1), "2027-01");
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
+});
+
+test("week label", () => {
+  assert.equal(weekLabel("2026-12-06", "2026-12-12"), "6 – 12 Dec 2026");
+  assert.equal(weekLabel("2026-11-29", "2026-12-05"), "29 Nov – 5 Dec 2026");
+  assert.equal(weekLabel("2026-12-27", "2027-01-02"), "27 Dec 2026 – 2 Jan 2027");
 });

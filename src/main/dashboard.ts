@@ -1,6 +1,6 @@
 // The dashboard's Today and Calendar pages. Pure (no Electron), unit-tested in test/dashboard.test.ts.
 import type { CalendarData, FeedInfo, Item, List, TodayData, TodayRow } from "../shared/types";
-import { agenda, fmtTime, monthGrid, type CalEvent, type CalTask } from "./calendar-logic";
+import { agenda, fmtTime, monthGrid, weekDays, type CalEvent, type CalTask } from "./calendar-logic";
 import { addDays, localDate, row } from "./view";
 
 const parentsOf = (items: Item[], listId: string) => new Set(items.filter((i) => i.list === listId && i.parent).map((i) => i.title));
@@ -73,6 +73,7 @@ export function calendarView(
   const today = localDate(new Date(now));
   const tasks = calTasks(lists, items);
   const [y, m] = month.split("-").map(Number);
+  const week = weekDays(events, tasks, selected, today, now);
   return {
     month,
     monthLabel: new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" }),
@@ -80,11 +81,23 @@ export function calendarView(
     selectedLabel: new Date(selected + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }),
     today,
     weeks: monthGrid(events, tasks, month, selected, today),
+    week,
+    weekLabel: weekLabel(week[0].date, week[6].date),
     agenda: agenda(events, tasks, selected, now),
     feeds: feeds.feeds,
     syncing: feeds.syncing,
     synced: feeds.syncedAt ? `Updated ${fmtTime(feeds.syncedAt)}` : "",
   };
+}
+
+/** "29 Nov – 5 Dec 2026", or "6 – 12 Dec 2026" inside one month. */
+export function weekLabel(first: string, last: string): string {
+  const a = new Date(first + "T12:00:00");
+  const b = new Date(last + "T12:00:00");
+  const end = b.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${end}`;
+  const opts: Intl.DateTimeFormatOptions = a.getFullYear() === b.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" };
+  return `${a.toLocaleDateString("en-GB", opts)} – ${end}`;
 }
 
 /** Month YYYY-MM moved by n months. */
