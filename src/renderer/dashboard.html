@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' 'unsafe-inline' file:; script-src 'self' file:">
+<title>Jahshy</title>
+<link rel="stylesheet" href="./dashboard.css">
+</head>
+<body class="dash">
+<div class="app">
+  <nav class="side" aria-label="Pages">
+    <div class="brand">
+      <img id="pose" class="side-pose" alt="Jahshy">
+      <div>
+        <div class="brand-name">Jahshy</div>
+        <p id="line" class="side-line" aria-live="polite"></p>
+      </div>
+    </div>
+    <button class="nav" type="button" data-page="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2M12 19v2M5 12H3M21 12h-2M6.3 6.3 4.9 4.9M19.1 19.1l-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg><span>Today</span><span id="badge-today" class="badge" hidden></span></button>
+    <button class="nav" type="button" data-page="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg><span>Tasks</span></button>
+    <button class="nav" type="button" data-page="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 2v4M16 2v4"/></svg><span>Calendar</span></button>
+    <button class="nav" type="button" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+    <div id="focus-bar" class="fbar" hidden></div>
+    <div id="hold" class="hold" hidden></div>
+    <div class="side-foot">
+      <button id="web" class="link" type="button">Open b-list in the browser</button>
+      <p id="status" class="status"></p>
+    </div>
+  </nav>
+
+  <main class="main">
+    <section id="page-today" class="page" hidden></section>
+
+    <section id="page-tasks" class="page" hidden>
+      <header class="page-head">
+        <label class="sr" for="list">List</label>
+        <select id="list" class="list-pick"></select>
+        <span id="tasks-count" class="muted"></span>
+      </header>
+      <div class="split">
+        <div class="col">
+          <div id="list-body" class="scroll" role="list"></div>
+          <form id="add" class="add">
+            <label class="sr" for="new-title">New task</label>
+            <input id="new-title" type="text" placeholder="Add a task... (#tag works)" autocomplete="off" maxlength="300" dir="auto">
+            <button class="btn primary" type="submit">Add</button>
+          </form>
+        </div>
+        <div class="col col-detail">
+          <div id="detail" class="scroll detail"></div>
+          <div id="detail-empty" class="empty">
+            <img id="empty-pose" alt="">
+            <p>Pick a task to see its details.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-calendar" class="page" hidden></section>
+    <section id="page-settings" class="page" hidden></section>
+    <section id="page-connect" class="page" hidden></section>
+  </main>
+</div>
+<script src="./dashboard.js"></script>
+</body>
+</html>

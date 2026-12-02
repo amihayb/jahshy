@@ -1,5 +1,5 @@
 // Jahshy main process: tray icon, the small tasks panel, settings, start with Windows.
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, nativeTheme, powerMonitor, screen, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,7 +11,19 @@ import { detailView, WEB_URL } from "./detail";
 import { BlistSource } from "./blist";
 import { lookFor, type Lines } from "./lines";
 import { panelView } from "./view";
-import type { Mood, PanelData } from "../shared/types";
+import { Cards } from "./cards";
+import { Companion, companionBox } from "./companion";
+import { FOCUS_PRESETS, nextRound, startFocus, TEST_SCALE, toBreak, type FocusState } from "./focus";
+import { remember, snapshot, toCelebrate, type Snapshot } from "./celebrate-logic";
+import { inQuietHours, NORMAL_CONFIG, pauseUntil, Scheduler, SELF_CARE, SELF_CARE_TEXT, TEST_CONFIG, type PauseKind, type SelfCare } from "./selfcare";
+import { Presence, type BusyReason } from "./presence";
+import { autoUpdater } from "electron-updater";
+import { pruneSeen } from "./reminders";
+import { Calendars } from "./calendars";
+import { calendarView, sampleEvents, todayView } from "./dashboard";
+import { newEventUrl } from "./calendar-logic";
+import { localDate } from "./view";
+import type { DashData, DashPage, Mood, PanelData } from "../shared/types";
 
 // Filled in by build.mjs from google-oauth.json (null when the file is missing: sample tasks).
 declare const __GOOGLE_CLIENT__: { clientId: string; clientSecret: string } | null;
@@ -23,6 +35,7 @@ const PANEL_H = 600;
 const MARGIN = 16;
 const HAPPY_MS = 4000;
 const BG = "#242424"; // b-list --panel
+const CARD_BG = "#6B6475"; // dusty violet: keep equal to --bg in src/renderer/card.css
 
 // ---- crash reporting ---------------------------------------------------------
 process.on("uncaughtException", (e) => log("uncaught", e));
@@ -41,17 +54,25 @@ if (!app.requestSingleInstanceLock()) {
 let settings: Settings;
 let source: TaskSource;
 let actions: Actions;
-/** The task open in the details view, or null. */
-let detailId: string | null = null;
+type ViewName = "panel" | "dash";
+/** The task open in each window's details view, or null. */
+const detailIds: Record<ViewName, string | null> = { panel: null, dash: null };
+let calendars: Calendars;
+let companion: Companion;
+/** Calendar page: shown month (YYYY-MM) and selected day. */
+let calMonth = "";
+let calSelected = "";
+let cards: Cards;
 let lines: Lines = {};
 let tray: Tray | null = null;
 let panel: BrowserWindow | null = null;
+let dash: BrowserWindow | null = null;
 let quitting = false;
 let happyUntil = 0;
 let happyTimer: NodeJS.Timeout | undefined;
 
 const resourcePath = (...p: string[]) => join(__dirname, "..", ...p);
-const poseUrl = (m: Mood) => pathToFileURL(resourcePath("assets", "figure", `figure_${m}.png`)).href;
+const poseUrl = (m: Mood | "remind" | string) => pathToFileURL(resourcePath("assets", "figure", `figure_${m}.png`)).href;
 
 function setSetting<K extends keyof Settings>(k: K, v: Settings[K]): void {
   settings[k] = v;
@@ -59,13 +80,14 @@ function setSetting<K extends keyof Settings>(k: K, v: Settings[K]): void {
 }
 
 // ---- panel data ----------------------------------------------------------------
-function currentListId(): string {
+function currentListId(view: ViewName = "panel"): string {
   const lists = toLists(source.listDocs());
-  if (lists.some((l) => l.id === settings.listId)) return settings.listId;
+  const want = view === "dash" ? settings.dashListId || settings.listId : settings.listId;
+  if (lists.some((l) => l.id === want)) return want;
   return (lists.find((l) => l.name.toLowerCase() === "tasks") ?? lists[0])?.id ?? "";
 }
 
-function panelData(): PanelData {
+function panelData(view: ViewName = "panel"): PanelData {
   const now = Date.now();
   const happy = now < happyUntil;
   const conn = source.state();
@@ -73,7 +95,7 @@ function panelData(): PanelData {
   const d = panelView(
     lists,
     toItems(source.itemDocs()),
-    currentListId(),
+    currentListId(view),
     now,
     // Same line until the counts change, so it doesn't jump on every refresh.
     (s) => lookFor(lines, s, s.open * 31 + s.late * 7 + s.today * 3 + (happy ? 1 : 0), happy),
@@ -89,16 +111,61 @@ function panelData(): PanelData {
     error: ["sleepy", "Something went wrong. My ears are drooping."],
   };
   // The open task (it may have been deleted meanwhile, on this PC or another device).
+  const detailId = detailIds[view];
   if (detailId) {
     for (const [listId, docs] of source.itemDocs()) {
       const l = lists.find((x) => x.id === listId);
       if (l && docs.has(detailId)) d.detail = detailView(l, docs, detailId, now);
     }
-    if (!d.detail) detailId = null;
+    if (!d.detail) detailIds[view] = null;
   }
   const s = say[conn];
   if (s) Object.assign(d, { mood: s[0], pose: poseUrl(s[0]), line: s[1] });
+  d.focus = settings.focus;
   return d;
+}
+
+function calEvents() {
+  const ev = calendars.all();
+  return source.sample && !calendars.info().feeds.length ? sampleEvents(Date.now()) : ev;
+}
+
+function dashData(): DashData {
+  const now = Date.now();
+  const lists = toLists(source.listDocs());
+  const items = toItems(source.itemDocs());
+  const info = calendars.info();
+  const events = calEvents();
+  const today = localDate(new Date(now));
+  if (!calSelected) calSelected = today;
+  if (!calMonth) calMonth = today.slice(0, 7);
+  return {
+    tasks: panelData("dash"),
+    today: todayView(lists, items, events, now, info.feeds.length > 0 || source.sample),
+    calendar: calendarView(lists, items, events, calMonth, calSelected, now, info),
+    settings: {
+      startWithWindows: settings.startWithWindows,
+      soundOn: settings.soundOn,
+      user: source.user(),
+      sample: source.sample,
+      conn: source.state(),
+      version: app.getVersion(),
+      secure: info.secure,
+      companionOn: settings.companionOn,
+      celebrateOn: settings.celebrateOn,
+      focusPreset: settings.focusPreset,
+      testMode: testMode(),
+      selfCareOn: settings.selfCareOn,
+      selfCare: SELF_CARE.map((t) => ({ id: t, name: SELF_CARE_TEXT[t].name, on: settings.selfCare[t] })),
+      dndFullscreen: settings.dndFullscreen,
+      dndCalls: settings.dndCalls,
+      quietOn: settings.quietOn,
+      quietStart: settings.quietStart,
+      quietEnd: settings.quietEnd,
+      paused: pausedLabel(),
+      busy: busyNow === "fullscreen" ? "Holding cards: a full-screen app is open" : busyNow === "call" ? "Holding cards: you're on a call" : "",
+    },
+  };
 }
 
 function pushPanel(): void {
@@ -106,10 +173,394 @@ function pushPanel(): void {
   refreshTrayTip();
 }
 
+function pushDash(): void {
+  if (dash && !dash.isDestroyed() && dash.isVisible()) dash.webContents.send("dash:data", dashData());
+}
+
+function pushAll(): void {
+  pushPanel();
+  pushDash();
+  companion?.push();
+}
+
+/** Fast timers, only while developing (a leftover setting doesn't affect the installed app). */
+const testMode = () => settings.testMode && !app.isPackaged;
+
+const pick = (key: string) => {
+  const pool = lines[key] ?? [""];
+  return pool[Math.floor(Math.random() * pool.length)];
+};
+
+// ---- focus mode -------------------------------------------------------------------------------
+let focusTimer: NodeJS.Timeout | undefined;
+
+function setFocus(s: FocusState | null): void {
+  setSetting("focus", s);
+  scheduleFocus();
+  pushAll();
+  refreshTrayMenu();
+}
+
+function scheduleFocus(): void {
+  clearTimeout(focusTimer);
+  const s = settings.focus;
+  if (!s || s.waiting) return;
+  const ms = s.endsAt - Date.now();
+  focusTimer = setTimeout(focusPhaseEnded, Math.max(0, Math.min(ms, 2 ** 31 - 1)));
+}
+
+function startFocusMode(taskId: string | null): void {
+  const it = taskId ? toItems(source.itemDocs()).find((i) => i.id === taskId) : undefined;
+  const s = startFocus(settings.focusPreset, Date.now(), it ? { id: it.id, title: it.title } : null, 1, testMode() ? TEST_SCALE : 1);
+  cards.dropCustom("focus");
+  setFocus(s);
+  const mins = FOCUS_PRESETS[s.preset].focus;
+  companion.say(`${mins} minutes${it ? ` on “${it.title}”` : ""}. ${pick("focusStart")}`);
+  log(`focus: started ${s.preset}${it ? " on a task" : ""}`);
+}
+
+function stopFocus(): void {
+  cards.dropCustom("focus");
+  setFocus(null);
+}
+
+function focusPhaseEnded(): void {
+  const s = settings.focus;
+  if (!s || s.waiting) return;
+  const now = Date.now();
+  if (s.phase === "focus") {
+    const b = toBreak(s, now);
+    setFocus(b);
+    happyUntil = now + HAPPY_MS;
+    const mins = Math.round((b.endsAt - b.startedAt) / 60_000 / s.scale);
+    companion.cheer();
+    cards.showCustom({
+      tag: "focus",
+      title: `Round ${s.round} done! ${mins}-minute break.`,
+      meta: s.taskTitle ? `Focus: ${s.taskTitle}` : "",
+      line: pick("focusDone"),
+      pose: "happy",
+      buttons: [
+        { act: "ok", label: "OK, break", primary: true },
+        ...(s.taskId ? [{ act: "taskDone", label: "Task done ✓" }] : []),
+        { act: "skip", label: "Skip break" },
+        { act: "stop", label: "Stop focus" },
+      ],
+      onAct: (a) => {
+        if (a === "taskDone" && s.taskId) {
+          happyUntil = Date.now() + HAPPY_MS;
+          actions.check(s.taskId, true);
+          stopFocus();
+        } else if (a === "skip") focusNext();
+        else if (a === "stop") stopFocus();
+      },
+    }, true);
+  } else {
+    setFocus({ ...s, waiting: true });
+    cards.showCustom({
+      tag: "focus",
+      title: "Break's over",
+      meta: s.taskTitle ? `Focus: ${s.taskTitle}` : "",
+      line: pick("breakOver"),
+      pose: "wave",
+      buttons: [
+        { act: "next", label: `Start round ${s.round + 1}`, primary: true },
+        { act: "stop", label: "Stop focus" },
+      ],
+      onAct: (a) => {
+        if (a === "next") focusNext();
+        else if (a === "stop") stopFocus();
+      },
+    }, true);
+  }
+}
+
+/** Next focus round now (after the break, or skipping it). */
+function focusNext(): void {
+  const s = settings.focus;
+  if (!s) return;
+  cards.dropCustom("focus");
+  setFocus(nextRound(s, Date.now()));
+}
+
+function focusMenu(): MenuItemConstructorOptions {
+  const s = settings.focus;
+  if (s) {
+    return {
+      label: s.phase === "focus" ? "Focus (running)" : "Focus (break)",
+      submenu: [
+        ...(s.phase === "break" ? [{ label: s.waiting ? `Start round ${s.round + 1}` : "Skip the break", click: focusNext }] : []),
+        { label: "Stop focus", click: stopFocus },
+      ],
+    };
+  }
+  return {
+    label: "Focus",
+    submenu: Object.entries(FOCUS_PRESETS).map(([k, p]) => ({
+      label: `${p.focus} min focus, ${p.rest} min break`,
+      click: () => {
+        setSetting("focusPreset", k);
+        startFocusMode(null);
+      },
+    })),
+  };
+}
+
+// ---- self-care, don't disturb, pause, quiet hours ----------------------------------------------
+const IDLE_MINUTES = 5;
+let presenceWatch: Presence;
+let scheduler: Scheduler;
+let screenLocked = false;
+let lastTick = Date.now();
+let busyNow: BusyReason = null;
+
+const paused = (now = Date.now()) => now < settings.pausedUntil;
+const quietNow = (now = Date.now()) => settings.quietOn && inQuietHours(settings.quietStart, settings.quietEnd, now);
+/** New cards wait: full screen, a call, or paused. */
+const cardsHeld = () => busyNow !== null || paused();
+
+function pause(kind: PauseKind | null): void {
+  setSetting("pausedUntil", kind ? pauseUntil(kind, Date.now(), settings.quietOn ? settings.quietEnd : "08:00") : 0);
+  log(kind ? `pause: ${kind}` : "pause: resumed");
+  refreshTrayMenu();
+  pushDash();
+  if (!kind) cards.check();
+}
+
+function pausedLabel(): string {
+  if (!paused()) return "";
+  const d = new Date(settings.pausedUntil);
+  const t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return localDate(d) === localDate(new Date()) ? `Paused until ${t}` : `Paused until tomorrow ${t}`;
+}
+
+function applySchedulerConfig(): void {
+  scheduler.setConfig(testMode() ? TEST_CONFIG : NORMAL_CONFIG);
+}
+
+/** Every 15 s: presence, don't disturb, self-care. */
+function tick(): void {
+  const now = Date.now();
+  const dt = Math.min(now - lastTick, 75_000); // ignore big jumps (sleep)
+  lastTick = now;
+  if (settings.pausedUntil && !paused(now)) pause(null); // pause over
+  const was = busyNow;
+  busyNow = presenceWatch.busy();
+  if (was !== busyNow) {
+    log(`dnd: ${busyNow ?? "off"}`);
+    updateCompanionAway();
+  }
+  const away = screenLocked || powerMonitor.getSystemIdleTime() >= IDLE_MINUTES * 60;
+  const r = scheduler.tick(dt, now, {
+    away,
+    busy: cardsHeld() || quietNow(now) || settings.focus?.phase === "focus",
+    paused: !settings.selfCareOn || paused(now),
+  });
+  if (r) showSelfCare(r.id, r.type);
+  cards.check();
+}
+
+function showSelfCare(id: number, type: SelfCare): void {
+  const t = SELF_CARE_TEXT[type];
+  log(`self-care: ${type}`);
+  cards.showCustom(
+    {
+      tag: "selfcare",
+      title: t.title,
+      meta: t.how,
+      line: pick(`care_${type}`) || "",
+      pose: t.pose,
+      buttons: [
+        { act: "done", label: "Done ✓", primary: true },
+        { act: "snooze", label: "In 10 min" },
+        { act: "skip", label: "Skip" },
+      ],
+      onAct: (a) => {
+        scheduler.resolve(id, a === "done" ? "completed" : a === "snooze" ? "snoozed" : "dismissed", Date.now());
+        if (a === "done") {
+          happyUntil = Date.now() + HAPPY_MS;
+          companion.cheer();
+          pushAll();
+        }
+      },
+    },
+    false,
+  );
+}
+
+function selfCareMenu(): MenuItemConstructorOptions {
+  return {
+    label: "Self-care reminders",
+    submenu: [
+      { label: "On", type: "checkbox", checked: settings.selfCareOn, click: (i) => setSelfCareOn(i.checked) },
+      { type: "separator" },
+      ...SELF_CARE.map((t): MenuItemConstructorOptions => ({
+        label: SELF_CARE_TEXT[t].name,
+        type: "checkbox",
+        checked: settings.selfCare[t],
+        enabled: settings.selfCareOn,
+        click: (i) => setSelfCareType(t, i.checked),
+      })),
+      { type: "separator" },
+      { label: "Remind me now", enabled: settings.selfCareOn, submenu: SELF_CARE.filter((t) => settings.selfCare[t]).map((t) => ({ label: SELF_CARE_TEXT[t].name, click: () => (scheduler.triggerNow(t), tick()) })) },
+    ],
+  };
+}
+
+function pauseMenu(): MenuItemConstructorOptions {
+  if (paused()) return { label: `${pausedLabel()}: resume`, click: () => pause(null) };
+  return {
+    label: "Pause reminders",
+    submenu: [
+      { label: "For 30 minutes", click: () => pause("30m") },
+      { label: "For 1 hour", click: () => pause("1h") },
+      { label: "Until tomorrow", click: () => pause("tomorrow") },
+    ],
+  };
+}
+
+function setSelfCareOn(on: boolean): void {
+  setSetting("selfCareOn", on);
+  if (!on) cards.dropCustom("selfcare");
+  refreshTrayMenu();
+  pushDash();
+}
+
+function setSelfCareType(t: SelfCare, on: boolean): void {
+  setSetting("selfCare", { ...settings.selfCare, [t]: on });
+  refreshTrayMenu();
+  pushDash();
+}
+
+// ---- auto-update -------------------------------------------------------------------------------
+// Checks the GitHub releases of amihayb/jahshy, downloads in the background, asks once to restart
+// (otherwise it installs when Jahshy quits).
+let updateReady: string | null = null;
+
+function setupUpdates(): void {
+  if (!app.isPackaged) return;
+  autoUpdater.logger = { info: (m: unknown) => log("update:", m), warn: (m: unknown) => log("update warn:", m), error: (m: unknown) => log("update error:", m), debug: () => {} };
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on("update-downloaded", (info) => {
+    if (updateReady === info.version) return;
+    updateReady = info.version;
+    refreshTrayMenu();
+    cards.showCustom(
+      {
+        tag: "update",
+        title: `Version ${info.version} is ready`,
+        meta: "Restart now, or it installs by itself next time Jahshy quits.",
+        line: "I've been improving myself. New hooves, same donkey.",
+        pose: "happy",
+        buttons: [
+          { act: "restart", label: "Restart now", primary: true },
+          { act: "later", label: "Later" },
+        ],
+        onAct: (a) => a === "restart" && installUpdate(),
+      },
+      false,
+    );
+  });
+  const check = () => autoUpdater.checkForUpdates().catch((e) => log("update check failed", e));
+  setTimeout(check, 30_000);
+  setInterval(check, 4 * 3_600_000);
+}
+
+function installUpdate(): void {
+  if (!updateReady) return;
+  log(`update: installing ${updateReady}`);
+  quitting = true;
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+}
+
+function updateMenu(): MenuItemConstructorOptions {
+  if (updateReady) return { label: `Restart to update (v${updateReady})`, click: installUpdate };
+  return {
+    label: `Check for updates (v${app.getVersion()})`,
+    enabled: app.isPackaged,
+    click: () => {
+      autoUpdater
+        .checkForUpdates()
+        .then((r) => {
+          if (!r?.isUpdateAvailable) companion.say(`You have the newest me (v${app.getVersion()}). Naturally.`);
+          else companion.say("Found a new version. Downloading it now...");
+        })
+        .catch((e) => log("update check failed", e));
+    },
+  };
+}
+
+// ---- celebration ----------------------------------------------------------------------------
+let lastSnap: Snapshot | null = null;
+let celebrateWin: BrowserWindow | null = null;
+const celebrations: { title: string; text: string }[] = [];
+
+function checkCelebrate(): void {
+  if (!(source.sample || source.state() === "ready")) {
+    lastSnap = null;
+    return;
+  }
+  const now = Date.now();
+  const today = localDate(new Date(now));
+  const snap = snapshot(toItems(source.itemDocs()), now);
+  const cheers = toCelebrate(lastSnap, snap, settings.celebrated, today);
+  lastSnap = snap;
+  for (const c of cheers) {
+    setSetting("celebrated", remember(settings.celebrated, c, today));
+    if (!settings.celebrateOn) continue;
+    if (c.kind === "today") celebrations.push({ title: pick("celebrateToday"), text: "Nothing left due today. Take a bow." });
+    else {
+      const l = toLists(source.listDocs()).find((x) => x.id === c.listId);
+      celebrations.push({ title: pick("celebrateList"), text: l ? `${l.emoji} ${l.name}: every task checked.` : "Every task checked." });
+    }
+  }
+  if (cheers.length) companion.cheer();
+  pumpCelebrations();
+}
+
+function pumpCelebrations(): void {
+  if (celebrateWin || !celebrations.length) return;
+  const c = celebrations.shift()!;
+  const wa = screen.getPrimaryDisplay().workArea;
+  celebrateWin = new BrowserWindow({
+    ...wa,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: "#00000000",
+    hasShadow: false,
+    resizable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: { preload: resourcePath("preload", "celebrate.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: "no-user-gesture-required" },
+  });
+  // You can keep working right through the confetti (no input is needed in this window).
+  celebrateWin.setIgnoreMouseEvents(true);
+  celebrateWin.setAlwaysOnTop(true, "screen-saver");
+  celebrateWin.loadFile(resourcePath("renderer", "celebrate.html"));
+  celebrateWin.webContents.once("did-finish-load", () => {
+    celebrateWin?.showInactive();
+    celebrateWin?.webContents.send("celebrate:show", { ...c, pose: poseUrl("done"), sound: settings.soundOn });
+  });
+  const close = () => {
+    clearTimeout(safety);
+    ipcMain.removeListener("celebrate:done", close);
+    if (celebrateWin && !celebrateWin.isDestroyed()) celebrateWin.destroy();
+    celebrateWin = null;
+    setTimeout(pumpCelebrations, 1000);
+  };
+  const safety = setTimeout(close, 10_000);
+  ipcMain.on("celebrate:done", close);
+}
+
 // ---- panel window --------------------------------------------------------------
 function defaultBounds(): Bounds {
   const wa = screen.getPrimaryDisplay().workArea;
-  return { x: wa.x + wa.width - PANEL_W - MARGIN, y: wa.y + wa.height - PANEL_H - MARGIN, width: PANEL_W, height: PANEL_H };
+  // Next to Jahshy's corner, not on top of him.
+  const right = settings.companionOn ? companionBox().x - 8 : wa.x + wa.width - MARGIN;
+  return { x: right - PANEL_W, y: wa.y + wa.height - PANEL_H - MARGIN, width: PANEL_W, height: PANEL_H };
 }
 
 /** The saved position, if it is still on a connected screen. */
@@ -120,7 +571,11 @@ function savedBounds(): Bounds | null {
     const wa = d.workArea;
     return b.x + 60 > wa.x && b.x < wa.x + wa.width - 60 && b.y >= wa.y - 10 && b.y < wa.y + wa.height - 60;
   });
-  return onScreen ? b : null;
+  if (!onScreen) return null;
+  // Saved on top of Jahshy's corner (the old default spot): move it next to him.
+  const c = companionBox();
+  if (settings.companionOn && b.x < c.x + c.width && b.x + b.width > c.x && b.y < c.y + c.height && b.y + b.height > c.y) return { ...b, x: c.x - 8 - b.width };
+  return b;
 }
 
 let boundsTimer: NodeJS.Timeout | undefined;
@@ -151,6 +606,7 @@ function createPanel(show: boolean): void {
   });
   panel.on("moved", rememberBounds);
   panel.on("resized", rememberBounds);
+  for (const ev of ["show", "hide", "moved", "resized", "minimize", "restore"] as const) panel.on(ev as "show", () => updateCompanionAway());
   // X hides to the tray; only Quit really closes.
   panel.on("close", (e) => {
     if (!quitting) {
@@ -186,46 +642,214 @@ function togglePanel(): void {
   else showPanel();
 }
 
-// ---- IPC from the panel ----------------------------------------------------------
-ipcMain.on("panel:ready", () => pushPanel());
-ipcMain.on("panel:setList", (_e, id: string) => {
-  setSetting("listId", String(id));
-  pushPanel();
-});
-ipcMain.on("panel:check", (_e, id: string, checked: boolean) => {
-  if (checked) {
-    happyUntil = Date.now() + HAPPY_MS;
-    clearTimeout(happyTimer);
-    happyTimer = setTimeout(pushPanel, HAPPY_MS + 50);
-  }
-  actions.check(String(id), !!checked);
-});
-ipcMain.on("panel:star", (_e, id: string, on: boolean) => actions.star(String(id), !!on));
-ipcMain.on("panel:add", (_e, text: string) => actions.add(currentListId(), String(text ?? "")));
-ipcMain.on("panel:open", (_e, id: string | null) => {
-  detailId = id ? String(id) : null;
-  pushPanel();
-});
-ipcMain.on("panel:setTitle", (_e, id: string, t: string) => actions.setTitle(String(id), String(t ?? "")));
-ipcMain.on("panel:setTags", (_e, id: string, tags: string[]) => actions.setTags(String(id), Array.isArray(tags) ? tags.map(String) : []));
-ipcMain.on("panel:setParent", (_e, id: string, on: boolean) => actions.setParent(String(id), !!on));
-ipcMain.on("panel:setDue", (_e, id: string, due: string | null) => actions.setDue(String(id), due ? String(due) : null));
-ipcMain.on("panel:setReminder", (_e, id: string, at: number | null) => actions.setReminder(String(id), typeof at === "number" && at > 0 ? at : null));
-ipcMain.on("panel:setRepeat", (_e, id: string, kind: string | null, n: number) => {
-  const kinds = ["day", "weekdays", "week", "month", "year", "every"] as const;
-  const k = kinds.find((x) => x === kind) ?? null;
-  actions.setRepeat(String(id), k, Math.max(1, Math.min(365, Number(n) || 2)));
-});
-ipcMain.on("panel:setNotes", (_e, id: string, notes: string) => actions.setNotes(String(id), String(notes ?? "")));
-ipcMain.on("panel:remove", (_e, id: string) => {
-  if (detailId === id) detailId = null;
-  actions.remove(String(id));
-});
-ipcMain.on("panel:addSub", (_e, id: string, text: string) => actions.addSub(String(id), String(text ?? "")));
-ipcMain.on("panel:move", (_e, id: string, before: string, after: string) => actions.move(String(id), String(before ?? ""), String(after ?? "")));
-ipcMain.on("panel:openWeb", (_e, url?: string) => void shell.openExternal(typeof url === "string" && url.startsWith(WEB_URL) ? url : WEB_URL));
+// ---- dashboard window -------------------------------------------------------------
+const DASH_W = 1100;
+const DASH_H = 760;
+
+function dashBounds(): Partial<Bounds> {
+  const b = settings.dashBounds;
+  const wa = screen.getPrimaryDisplay().workArea;
+  const fits = b && screen.getAllDisplays().some((d) => b.x + 100 > d.workArea.x && b.x < d.workArea.x + d.workArea.width - 100 && b.y >= d.workArea.y - 10 && b.y < d.workArea.y + d.workArea.height - 100);
+  if (fits) return b!;
+  const width = Math.min(DASH_W, wa.width - 40);
+  const height = Math.min(DASH_H, wa.height - 40);
+  return { width, height, x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + Math.round((wa.height - height) / 2) };
+}
+
+let dashBoundsTimer: NodeJS.Timeout | undefined;
+function createDash(page?: DashPage): void {
+  dash = new BrowserWindow({
+    ...dashBounds(),
+    minWidth: 760,
+    minHeight: 520,
+    show: false,
+    backgroundColor: "#1C1C1C",
+    autoHideMenuBar: true,
+    title: APP_NAME,
+    icon: resourcePath("assets", "icon.png"),
+    webPreferences: { preload: resourcePath("preload", "dashboard.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  dash.setMenu(null);
+  const remember = () => {
+    clearTimeout(dashBoundsTimer);
+    dashBoundsTimer = setTimeout(() => dash && !dash.isDestroyed() && !dash.isMaximized() && setSetting("dashBounds", dash.getBounds()), 500);
+  };
+  dash.on("moved", remember);
+  dash.on("resized", remember);
+  // X hides it (it opens again instantly); Quit closes.
+  dash.on("close", (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      dash?.hide();
+    }
+  });
+  dash.on("closed", () => (dash = null));
+  dash.on("show", pushDash);
+  dash.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  dash.loadFile(resourcePath("renderer", "dashboard.html"));
+  dash.webContents.once("did-finish-load", () => {
+    dash?.show();
+    if (page) dash?.webContents.send("dash:page", page);
+  });
+}
+
+function showDash(page?: DashPage): void {
+  // The dashboard replaces the small panel.
+  if (panel && !panel.isDestroyed() && panel.isVisible()) panel.hide();
+  if (!dash || dash.isDestroyed()) return createDash(page);
+  if (dash.isMinimized()) dash.restore();
+  dash.show();
+  dash.focus();
+  pushDash();
+  if (page) dash.webContents.send("dash:page", page);
+}
+
+// ---- IPC from the panel and the dashboard (same task actions, each window has its own list and open task) ----
+const push = (view: ViewName) => (view === "panel" ? pushPanel() : pushDash());
+for (const view of ["panel", "dash"] as const) {
+  const on = (ch: string, fn: (...args: any[]) => void) => ipcMain.on(`${view}:${ch}`, (_e, ...args) => fn(...args));
+  on("ready", () => push(view));
+  on("setList", (id: string) => {
+    setSetting(view === "panel" ? "listId" : "dashListId", String(id));
+    push(view);
+  });
+  on("check", (id: string, checked: boolean) => {
+    if (checked) {
+      happyUntil = Date.now() + HAPPY_MS;
+      clearTimeout(happyTimer);
+      happyTimer = setTimeout(pushAll, HAPPY_MS + 50);
+    }
+    actions.check(String(id), !!checked);
+  });
+  on("star", (id: string, star: boolean) => actions.star(String(id), !!star));
+  on("add", (text: string, due?: string | null) => actions.add(currentListId(view), String(text ?? ""), [], typeof due === "string" ? due : null));
+  on("open", (id: string | null) => {
+    detailIds[view] = id ? String(id) : null;
+    push(view);
+  });
+  on("setTitle", (id: string, t: string) => actions.setTitle(String(id), String(t ?? "")));
+  on("setTags", (id: string, tags: string[]) => actions.setTags(String(id), Array.isArray(tags) ? tags.map(String) : []));
+  on("setParent", (id: string, p: boolean) => actions.setParent(String(id), !!p));
+  on("setDue", (id: string, due: string | null) => actions.setDue(String(id), due ? String(due) : null));
+  on("setReminder", (id: string, at: number | null) => actions.setReminder(String(id), typeof at === "number" && at > 0 ? at : null));
+  on("setRepeat", (id: string, kind: string | null, n: number) => {
+    const kinds = ["day", "weekdays", "week", "month", "year", "every"] as const;
+    const k = kinds.find((x) => x === kind) ?? null;
+    actions.setRepeat(String(id), k, Math.max(1, Math.min(365, Number(n) || 2)));
+  });
+  on("setNotes", (id: string, notes: string) => actions.setNotes(String(id), String(notes ?? "")));
+  on("remove", (id: string) => {
+    for (const v of ["panel", "dash"] as const) if (detailIds[v] === id) detailIds[v] = null;
+    actions.remove(String(id));
+  });
+  on("addSub", (id: string, text: string) => actions.addSub(String(id), String(text ?? "")));
+  on("move", (id: string, before: string, after: string) => actions.move(String(id), String(before ?? ""), String(after ?? "")));
+  on("openWeb", (url?: string) => void shell.openExternal(typeof url === "string" && url.startsWith(WEB_URL) ? url : WEB_URL));
+  on("signIn", () => source.signIn());
+  on("focus", (id: string | null) => startFocusMode(typeof id === "string" && id ? id : null));
+  on("focusStop", () => stopFocus());
+  on("focusNext", () => focusNext());
+  on("focusSkip", () => focusNext());
+}
 ipcMain.on("panel:close", () => panel?.hide());
-ipcMain.on("panel:signIn", () => source.signIn());
+ipcMain.on("panel:openDash", () => {
+  // A task open in the panel opens on the dashboard's Tasks page.
+  const id = detailIds.panel;
+  const item = id ? toItems(source.itemDocs()).find((i) => i.id === id) : undefined;
+  if (item) {
+    setSetting("dashListId", item.list);
+    detailIds.dash = item.id;
+  }
+  showDash(item ? "tasks" : undefined);
+});
+
+// Dashboard only.
+ipcMain.on("dash:openTask", (_e, listId: string, id: string) => {
+  if (toLists(source.listDocs()).some((l) => l.id === listId)) setSetting("dashListId", String(listId));
+  detailIds.dash = String(id);
+  pushDash();
+});
+ipcMain.on("dash:signOut", () => source.signOut());
+ipcMain.on("dash:calMonth", (_e, month: string) => {
+  if (/^\d{4}-\d{2}$/.test(String(month))) calMonth = String(month);
+  pushDash();
+});
+ipcMain.on("dash:calSelect", (_e, date: string) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    calSelected = String(date);
+    calMonth = calSelected.slice(0, 7);
+  }
+  pushDash();
+});
+ipcMain.on("dash:newEvent", (_e, title: string, date: string, start: string, end: string) => {
+  const t = (s: unknown) => (typeof s === "string" && /^\d{2}:\d{2}$/.test(s) ? s : "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return;
+  void shell.openExternal(newEventUrl(String(title ?? "").slice(0, 200), String(date), t(start), t(end)));
+});
+ipcMain.handle("dash:addFeed", (_e, name: string, url: string) => calendars.add(String(name ?? ""), String(url ?? "")));
+ipcMain.on("dash:removeFeed", (_e, id: string) => calendars.remove(String(id)));
+ipcMain.on("dash:syncCalendars", () => void calendars.sync());
+ipcMain.on("dash:setStartWithWindows", (_e, on: boolean) => {
+  setSetting("startWithWindows", !!on);
+  applyLoginItem();
+  refreshTrayMenu();
+  pushDash();
+});
+ipcMain.on("dash:setSound", (_e, on: boolean) => {
+  setSetting("soundOn", !!on);
+  refreshTrayMenu();
+  pushDash();
+});
+ipcMain.on("dash:openDataFolder", () => void shell.openPath(app.getPath("userData")));
+ipcMain.on("dash:setCompanion", (_e, on: boolean) => setCompanionOn(!!on));
+ipcMain.on("dash:setSelfCare", (_e, on: boolean) => setSelfCareOn(!!on));
+ipcMain.on("dash:setSelfCareType", (_e, t: string, on: boolean) => {
+  if ((SELF_CARE as string[]).includes(t)) setSelfCareType(t as SelfCare, !!on);
+});
+ipcMain.on("dash:setDnd", (_e, kind: string, on: boolean) => {
+  if (kind === "fullscreen") setSetting("dndFullscreen", !!on);
+  if (kind === "calls") setSetting("dndCalls", !!on);
+  pushDash();
+});
+ipcMain.on("dash:setQuiet", (_e, on: boolean, start: string, end: string) => {
+  const ok = (t: unknown) => typeof t === "string" && /^\d{2}:\d{2}$/.test(t);
+  setSetting("quietOn", !!on);
+  if (ok(start)) setSetting("quietStart", start);
+  if (ok(end)) setSetting("quietEnd", end);
+  pushDash();
+});
+ipcMain.on("dash:pause", (_e, kind: string | null) => pause(kind === "30m" || kind === "1h" || kind === "tomorrow" ? kind : null));
+ipcMain.on("dash:setCelebrate", (_e, on: boolean) => {
+  setSetting("celebrateOn", !!on);
+  pushDash();
+});
+ipcMain.on("dash:setFocusPreset", (_e, p: string) => {
+  if (FOCUS_PRESETS[String(p)]) setSetting("focusPreset", String(p));
+  pushDash();
+});
+
+/** Jahshy steps out of his corner while the panel stands in it. */
+function updateCompanionAway(): void {
+  if (!companion) return;
+  const box = companionBox();
+  const covered = (w: BrowserWindow | null) => {
+    if (!w || w.isDestroyed() || !w.isVisible() || w.isMinimized()) return false;
+    const b = w.getBounds();
+    return b.x < box.x + box.width && b.x + b.width > box.x && b.y < box.y + box.height && b.y + b.height > box.y;
+  };
+  companion.setAway(covered(panel) || busyNow === "fullscreen");
+}
+
+function setCompanionOn(on: boolean): void {
+  setSetting("companionOn", on);
+  companion.set(on);
+  updateCompanionAway();
+  refreshTrayMenu();
+  pushDash();
+}
 
 // ---- tray --------------------------------------------------------------------------
 function applyLoginItem(): void {
@@ -245,10 +869,14 @@ function refreshTrayMenu(): void {
   if (!tray) return;
   const menu = Menu.buildFromTemplate([
     { label: "Open tasks", click: () => showPanel() },
-    { label: "Add a task...", click: () => showPanel(true) },
+    { label: "Open dashboard", click: () => showDash() },
+    focusMenu(),
+    pauseMenu(),
+    selfCareMenu(),
+    { label: "Jahshy on the desktop", type: "checkbox", checked: settings.companionOn, click: (i) => setCompanionOn(i.checked) },
     { label: "Open b-list in the browser", click: () => void shell.openExternal(WEB_URL) },
     { type: "separator" },
-    { label: "Sounds", type: "checkbox", checked: settings.soundOn, click: (i) => setSetting("soundOn", i.checked) },
+    { label: "Sounds", type: "checkbox", checked: settings.soundOn, click: (i) => (setSetting("soundOn", i.checked), pushDash()) },
     {
       label: "Start with Windows",
       type: "checkbox",
@@ -256,9 +884,23 @@ function refreshTrayMenu(): void {
       click: (i) => {
         setSetting("startWithWindows", i.checked);
         applyLoginItem();
+        pushDash();
       },
     },
     { label: "Open data folder", click: () => void shell.openPath(app.getPath("userData")) },
+    updateMenu(),
+    {
+      // Only while developing (npm start); the installed app doesn't show it.
+      visible: !app.isPackaged,
+      label: "Test mode (fast timers)",
+      type: "checkbox",
+      checked: settings.testMode,
+      click: (i) => {
+        setSetting("testMode", i.checked);
+        applySchedulerConfig();
+        pushDash();
+      },
+    },
     ...(source.sample
       ? []
       : source.user()
@@ -289,6 +931,8 @@ app.whenReady().then(() => {
   try {
     log(`starting ${APP_NAME} ${app.getVersion()} (packaged: ${app.isPackaged})`);
     app.setAppUserModelId(APP_ID);
+    // Dark title bars and pickers (Jahshy is dark only).
+    nativeTheme.themeSource = "dark";
     settings = loadSettings();
     lines = JSON.parse(readFileSync(resourcePath("content", "lines.json"), "utf8"));
     if (__GOOGLE_CLIENT__) {
@@ -300,16 +944,95 @@ app.whenReady().then(() => {
       source = new SampleSource();
     }
     actions = new Actions(source);
+    cards = new Cards({
+      bg: CARD_BG,
+      preload: resourcePath("preload", "card.js"),
+      page: resourcePath("renderer", "card.html"),
+      icon: resourcePath("assets", "icon.png"),
+      lists: () => toLists(source.listDocs()),
+      items: () => toItems(source.itemDocs()),
+      live: () => source.sample || source.state() === "ready",
+      seen: () => settings.seenReminders,
+      markSeen: (keys) => setSetting("seenReminders", pruneSeen([...settings.seenReminders, ...keys], Date.now())),
+      lastAlive: () => settings.lastAlive,
+      sound: () => settings.soundOn,
+      poseUrl,
+      line: (key) => {
+        const pool = lines[key] ?? [""];
+        return pool[Math.floor(Math.random() * pool.length)];
+      },
+      panel: () => panel,
+      companion: () => (settings.companionOn ? companionBox() : null),
+      held: () => cardsHeld(),
+      done: (id) => {
+        happyUntil = Date.now() + HAPPY_MS;
+        actions.check(id, true);
+      },
+      snooze: (id, until) => actions.setReminder(id, until),
+      open: (id) => {
+        detailIds.panel = id;
+        showPanel();
+      },
+    });
+    // Reminders: check every 15 s (also catches up after the PC sleeps), and remember we were running.
+    scheduler = new Scheduler(testMode() ? TEST_CONFIG : NORMAL_CONFIG);
+    scheduler.setOff((t) => !settings.selfCare[t]);
+    presenceWatch = new Presence({ fullscreen: () => settings.dndFullscreen, calls: () => settings.dndCalls });
+    powerMonitor.on("lock-screen", () => (screenLocked = true));
+    powerMonitor.on("unlock-screen", () => (screenLocked = false));
+    powerMonitor.on("resume", () => (lastTick = Date.now()));
+    // Reminders: check every 15 s (also catches up after the PC sleeps), and remember we were running.
+    setInterval(() => {
+      tick();
+      settings.lastAlive = Date.now();
+      saveSettings(settings);
+    }, 15_000);
     setInterval(() => source.state() === "ready" || source.sample ? actions.autoUncheck() : undefined, 60_000);
+    calendars = new Calendars(() => pushDash());
+    calendars.start();
+    companion = new Companion({
+      preload: resourcePath("preload", "companion.js"),
+      page: resourcePath("renderer", "companion.html"),
+      state: () => {
+        const f = settings.focus;
+        const mood: Mood | null = Date.now() < happyUntil ? "happy" : f?.phase === "focus" ? "thinking" : f?.phase === "break" ? "done" : null;
+        return { pose: mood ? poseUrl(mood) : panelData().pose, focus: f };
+      },
+      line: () => {
+        const f = settings.focus;
+        if (f?.phase === "focus") return `Focusing${f.taskTitle ? ` on “${f.taskTitle}”` : ""}. You've got this.`;
+        return Math.random() < 0.6 ? panelData().line : pick("click");
+      },
+      open: () => showPanel(),
+      menu: () => [
+        { label: "Open tasks", click: () => showPanel() },
+        { label: "Open dashboard", click: () => showDash() },
+        focusMenu(),
+        { type: "separator" },
+        { label: "Hide Jahshy", click: () => setCompanionOn(false) },
+      ],
+    });
+    // Happy pose ends by itself; his window needs to hear about it.
+    setInterval(() => companion.push(), 2000);
     source.onChange(() => {
-      pushPanel();
+      pushAll();
+      checkCelebrate();
+      cards.check();
       refreshTrayMenu();
     });
     applyLoginItem();
     createTray();
+    setupUpdates();
     // Started by Windows at sign-in: stay in the tray. Started by you: show the panel.
     const hidden = process.argv.includes("--hidden");
     createPanel(!hidden);
+    companion.set(settings.companionOn);
+    updateCompanionAway();
+    // Focus mode survives a restart, unless it ended long ago.
+    if (settings.focus && Date.now() - settings.focus.endsAt > 60 * 60_000) setSetting("focus", null);
+    scheduleFocus();
+    checkCelebrate(); // the first look, to compare later changes with
+    if (process.argv.includes("--dashboard")) showDash();
   } catch (e) {
     log("startup failed", e);
     throw e;

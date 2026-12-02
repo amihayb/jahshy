@@ -1,0 +1,27 @@
+/* Jahshy on the desktop. The window is exactly his size (132×136), or 300×250 while he talks. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none;
+  font-family: 'Segoe UI', Roboto, 'Noto Sans Hebrew', system-ui, sans-serif; }
+.fig { position: absolute; left: 0; bottom: 0; width: 132px; height: 136px; cursor: pointer; }
+.fig img { position: absolute; inset: 8px 10px 4px; width: 112px; height: 124px; object-fit: contain; pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); transition: transform .2s; }
+.fig:hover img { transform: translateY(-3px); }
+.fig.cheer img { animation: hop .7s 2; }
+@keyframes hop { 0%,100% { transform: translateY(0); } 35% { transform: translateY(-14px) rotate(-5deg); } 65% { transform: translateY(0) rotate(4deg); } }
+.ring { position: absolute; left: 6px; top: 4px; width: 120px; height: 120px; transform: rotate(-90deg); opacity: 0; transition: opacity .3s; pointer-events: none; }
+.focus .ring { opacity: 1; }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .track { stroke: rgba(255,255,255,.12); }
+.ring .arc { stroke: #4FC3B5; stroke-linecap: round; stroke-dasharray: 289; transition: stroke-dashoffset 1s linear; }
+.break .ring .arc { stroke: #E8C468; }
+.time { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); padding: 1px 8px; border-radius: 9px;
+  background: #242424; border: 1px solid #383838; color: #F3F3F3; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.time[hidden] { display: none; }
+.break .time { color: #E8C468; }
+.bubble { position: absolute; left: 50%; bottom: 144px; transform: translateX(-50%) translateY(6px); width: 280px; max-height: 104px; overflow: hidden;
+  padding: 9px 12px; border-radius: 14px; background: #262626; color: #F3F3F3; border: 1px solid #4A4A4A; font-size: 13px; line-height: 1.4;
+  box-shadow: 0 6px 18px rgba(0,0,0,.4); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; text-align: center; }
+.bubble.on { opacity: 1; transform: translateX(-50%); pointer-events: auto; cursor: pointer; }
+.bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; background: #262626;
+  border-right: 1px solid #4A4A4A; border-bottom: 1px solid #4A4A4A; transform: translateX(-50%) rotate(45deg); }
+.bubble::after { left: var(--tail, 50%); }

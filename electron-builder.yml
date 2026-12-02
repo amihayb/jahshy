@@ -1,0 +1,44 @@
+# Windows installer (from Nibbi's setup). `npm run dist` builds it into release/; `npm run release` also publishes it.
+appId: com.blaurobotics.jahshy
+# No ":" or other characters Windows forbids in file names: this becomes the install folder.
+productName: Jahshy
+executableName: Jahshy
+artifactName: "Jahshy-Setup-${version}.${ext}"
+copyright: "© 2026 Blau Robotics"
+
+directories:
+  output: release
+
+files:
+  - dist/**
+  - "!dist/**/*.map"
+  - package.json
+  # koffi (native calls for full-screen detection): keep only the Windows x64 binary
+  - "!node_modules/koffi/build/koffi/!(win32_x64)/**"
+  - "!node_modules/koffi/src/**"
+  - "!node_modules/koffi/doc/**"
+
+asarUnpack:
+  - node_modules/koffi/**
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: assets/icon.png
+
+nsis:
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  shortcutName: Jahshy
+  uninstallDisplayName: Jahshy
+
+# Auto-update reads the GitHub releases of the (public) code repo.
+publish:
+  provider: github
+  owner: amihayb
+  repo: jahshy
+  releaseType: release

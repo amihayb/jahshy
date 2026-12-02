@@ -21,6 +21,10 @@ if (existsSync("google-oauth.json")) {
   const j = JSON.parse(readFileSync("google-oauth.json", "utf8"));
   const c = j.installed ?? j;
   google = { clientId: c.client_id, clientSecret: c.client_secret };
+} else if (process.argv.includes("--release")) {
+  // An installer without Google sign-in would only show sample tasks.
+  console.error("google-oauth.json is missing: the installer needs it (see README, Google sign-in).");
+  process.exit(1);
 } else console.warn("google-oauth.json not found: building with sample tasks");
 
 await build({
@@ -29,17 +33,17 @@ await build({
   outfile: "dist/main/index.js",
   platform: "node",
   format: "cjs",
-  // Firebase ships as a normal package in node_modules.
-  external: ["electron", "firebase", "@firebase/*"],
+  // Firebase is bundled in (its Node build); koffi (native) and electron-updater stay in node_modules.
+  external: ["electron", "koffi", "electron-updater"],
   define: { __GOOGLE_CLIENT__: JSON.stringify(google) },
 });
 
 // One preload + renderer per window.
-for (const name of ["panel"]) {
+for (const name of ["panel", "card", "dashboard", "companion", "celebrate"]) {
   await build({ ...common, entryPoints: [`src/preload/${name}.ts`], outfile: `dist/preload/${name}.js`, platform: "node", format: "cjs", external: ["electron"] });
   await build({ ...common, entryPoints: [`src/renderer/${name}.ts`], outfile: `dist/renderer/${name}.js`, platform: "browser", format: "iife" });
   cpSync(`src/renderer/${name}.html`, `dist/renderer/${name}.html`);
 }
 
-cpSync("assets", "dist/assets", { recursive: true, filter: (src) => !src.endsWith(".jpg") && !src.endsWith(".md") });
+cpSync("assets", "dist/assets", { recursive: true, filter: (src) => !src.endsWith(".jpg") && !src.endsWith(".md") && !/[\\/]old$/.test(src) });
 cpSync("content", "dist/content", { recursive: true });

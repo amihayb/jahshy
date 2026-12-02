@@ -1,7 +1,7 @@
 {
   "name": "jahshy",
   "productName": "Jahshy",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "b-list tasks in the Windows tray, with Jahshy.",
   "author": "Blau Robotics",
   "license": "UNLICENSED",
@@ -11,17 +11,23 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node build.mjs --test && node --test \"dist-test/*.test.mjs\"",
-    "start": "node build.mjs && electron ."
+    "start": "node build.mjs && electron .",
+    "dist": "node build.mjs --release && electron-builder --win",
+    "release": "node build.mjs --release && electron-builder --win --publish always"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/sortablejs": "^1.15.9",
     "electron": "^45.6.0",
+    "electron-builder": "^25.1.8",
     "esbuild": "^0.28.2",
+    "firebase": "^13.4.0",
+    "ical.js": "^2.2.1",
+    "sortablejs": "^1.15.7",
     "typescript": "^5.6.0"
   },
   "dependencies": {
-    "firebase": "^13.4.0",
-    "sortablejs": "^1.15.7"
+    "electron-updater": "^6.8.11",
+    "koffi": "^2.16.4"
   }
 }

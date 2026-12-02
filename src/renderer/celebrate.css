@@ -1,0 +1,15 @@
+/* Confetti over the whole screen (click-through) + a card with Jahshy. b-list's dark palette. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: 'Segoe UI', Roboto, 'Noto Sans Hebrew', system-ui, sans-serif; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+.card {
+  position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.6); opacity: 0;
+  display: flex; align-items: center; gap: 18px; padding: 18px 28px 18px 18px; border-radius: 18px;
+  background: #242424; color: #F3F3F3; border: 1px solid #383838; border-top: 4px solid #4FC3B5; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  transition: transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.3s ease;
+}
+.card.in { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+.card.out { transform: translate(-50%, -60%) scale(0.9); opacity: 0; }
+.card img { width: 150px; height: 150px; object-fit: contain; }
+h1 { margin: 0 0 4px; font-size: 26px; font-weight: 800; }
+p { margin: 0; font-size: 16px; color: #D6D6D6; max-width: 340px; line-height: 1.4; }

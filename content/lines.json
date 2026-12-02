@@ -31,5 +31,71 @@
   "wave": [
     "Hi! I'm Jahshy. Give me something to carry.",
     "Empty list. Type something below and I'll guard it."
+  ],
+  "remind": [
+    "Psst! Time for this one. My ears don't lie.",
+    "Beep beep! Reminder delivered, fresh from my circuits.",
+    "Hee-haw! You asked me to poke you. Poke.",
+    "Cargo check: this one is due now."
+  ],
+  "remindNag": [
+    "Still waiting. I can stand here all day. I'm a donkey.",
+    "Ahem. My eyes are glowing for a reason.",
+    "I'm not stubborn. You are. Done, snooze, or open?"
+  ],
+  "missed": [
+    "While you were away, I kept these warm for you.",
+    "You missed a few pokes. I saved them.",
+    "Welcome back! These came while you were gone."
+  ],
+  "focusStart": [
+    "Focus mode. I'll guard the door. Nobody gets past these hooves.",
+    "Timer's running. I'll be quiet. Mostly.",
+    "Deep work time. I'm switching to silent donkey mode."
+  ],
+  "focusDone": [
+    "Round done! Stretch your legs. I'll stretch all four.",
+    "Great focus! Time for a break. Even robots cool down.",
+    "Done! Go get water. I'll hold the fort."
+  ],
+  "breakOver": [
+    "Break's over. Ready for another round?",
+    "Batteries recharged? Mine are. Let's go again.",
+    "Back to it? I believe in you. Statistically."
+  ],
+  "click": [
+    "Hee-haw! Need something? Double-click me for your tasks.",
+    "Beep. I'm watching your list so you don't have to.",
+    "Don't poke the donkey. Well, okay, once.",
+    "I'm not stubborn. I'm determined.",
+    "Want to focus? Right-click me and pick Focus."
+  ],
+  "celebrateToday": [
+    "Everything due today is done!",
+    "Today: cleared. You absolute legend."
+  ],
+  "celebrateList": [
+    "The whole list is done!",
+    "Empty list! I'm doing a victory trot."
+  ],
+  "care_water": [
+    "Hydration check! Robots need coolant, you need water.",
+    "Glug glug. Your turn."
+  ],
+  "care_move": [
+    "Your chair misses you less than you think. Stand up!",
+    "Stretch time. I'd join, but my joints squeak."
+  ],
+  "care_mindful": [
+    "Eyes off the screen for a moment. I'll keep watch.",
+    "Look far away. Further. That's it."
+  ],
+  "care_breathe": [
+    "Breathe with me. In... and out. Beep.",
+    "Five slow breaths. I'm counting."
+  ],
+  "care_meditate": [
+    "Quiet minutes. Even donkeys need them.",
+    "Sit, close your eyes. I'll guard the list."
   ]
 }

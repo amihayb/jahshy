@@ -146,3 +146,18 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .d-subs .row { background: #2B2B2B; min-height: 40px; }
 .d-subs .inline-add { margin-top: 4px; }
 .d-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--faint); padding: 0 2px; }
+.section button svg { width: 14px; height: 14px; flex: none; }
+
+/* Focus strip */
+.fbar { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 8px; background: color-mix(in srgb, #4FC3B5 14%, var(--surface)); border: 1px solid color-mix(in srgb, #4FC3B5 40%, transparent); font-size: 13px; }
+.fbar[hidden] { display: none; }
+.fbar.break { background: color-mix(in srgb, #E8C468 12%, var(--surface)); border-color: color-mix(in srgb, #E8C468 40%, transparent); }
+.fbar.idle { background: none; border: 0; padding: 0; }
+.f-ico { font-size: 16px; }
+.f-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.f-text small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-time { font-variant-numeric: tabular-nums; }
+.fbar button { flex: none; min-height: 28px; padding: 0 10px; border-radius: 6px; background: var(--surface-2); font-size: 12.5px; font-weight: 600; }
+.fbar button:hover { background: #3A3A3A; }
+.fbar .f-start { width: 100%; min-height: 36px; background: var(--surface-2); color: var(--text); }
+.focus-btn { align-self: flex-start; }

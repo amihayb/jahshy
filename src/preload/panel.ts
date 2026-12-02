@@ -27,7 +27,12 @@ const api: PanelApi = {
   addSub: (id, text) => send("addSub", id, text),
   move: (id, before, after) => send("move", id, before, after),
   openWeb: (url) => send("openWeb", url),
+  focus: (id) => send("focus", id),
+  focusStop: () => send("focusStop"),
+  focusNext: () => send("focusNext"),
+  focusSkip: () => send("focusSkip"),
   close: () => send("close"),
+  openDash: () => send("openDash"),
   signIn: () => send("signIn"),
 };
 

@@ -35,7 +35,7 @@ export function parseQuickAdd(text: string): { title: string; tags: string[] } {
 
 const FALLBACK_TAG = "#B8B8B8";
 
-function row(it: Item, list: List, parents: Set<string>, today: string, now: number): Row {
+export function row(it: Item, list: List, parents: Set<string>, today: string, now: number): Row {
   const chips: Chip[] = it.tags.map((name) => ({ name, color: list.tags[name] ?? FALLBACK_TAG, parent: parents.has(name) }));
   const d = dueLabel(it.due, today);
   let remindLabel = "";
@@ -122,6 +122,7 @@ export function panelView(
     conn: extra.conn,
     user: extra.user,
     detail: null,
+    focus: null,
   };
 }
 

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' 'unsafe-inline' file:; script-src 'self' file:">
+<title>Jahshy · Reminder</title>
+<link rel="stylesheet" href="./card.css">
+</head>
+<body>
+<main id="card" class="card">
+  <img id="pose" class="pose" alt="Jahshy">
+  <div class="body">
+    <p id="line" class="line"></p>
+    <h1 id="title" class="title" dir="auto"></h1>
+    <p id="meta" class="meta"></p>
+    <ul id="items" class="items" hidden></ul>
+    <div id="own" class="btns" hidden></div>
+    <div id="std" class="btns">
+      <button id="done" class="btn primary" type="button" data-act="done">Done</button>
+      <button id="snooze" class="btn" type="button" data-act="snooze">Snooze 10 min</button>
+      <button id="open" class="btn" type="button" data-act="open">Open</button>
+    </div>
+  </div>
+  <button id="x" class="x" type="button" data-act="dismiss" aria-label="Dismiss">
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>
+  <span id="more" class="more"></span>
+</main>
+<script src="./card.js"></script>
+</body>
+</html>

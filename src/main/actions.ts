@@ -46,12 +46,13 @@ export class Actions {
   }
 
   /** Quick add: "Buy milk #home". */
-  add(listId: string, text: string, extraTags: string[] = []): void {
+  add(listId: string, text: string, extraTags: string[] = [], due: string | null = null): void {
     const { title, tags: typed } = parseQuickAdd(text);
     if (!title || !this.src.listDocs().has(listId)) return;
     const tags = [...extraTags, ...typed.filter((t) => !extraTags.includes(t))];
     this.ensureTags(listId, tags);
-    this.src.create(listId, { ...newItem(title, tags, Date.now(), this.src.myName()) });
+    const doc = newItem(title, tags, Date.now(), this.src.myName());
+    this.src.create(listId, due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? { ...doc, ...duePatch(doc, due) } : doc);
   }
 
   /** A sub-task: same list, tagged with its main task. */
