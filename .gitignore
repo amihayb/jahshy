@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-test/
+release/
+reference/
+*.log
+.env
+.env.*
+google-oauth.json
+client_secret*.json

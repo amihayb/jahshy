@@ -1,0 +1,35 @@
+{
+  "idle": [
+    "{open} things on the list. My circuits are ready. Are yours?",
+    "{open} to go. I'd help, but I only have hooves.",
+    "Beep. {open} tasks detected. Recommend: doing them.",
+    "I carried heavier loads than {open} tasks. Barely.",
+    "{open} left. Pick one. Any one. I won't judge. Much."
+  ],
+  "today": [
+    "{today} for today. Let's trot.",
+    "Today's cargo: {today}. Load it up.",
+    "{today} due today. My ears are pointing at you."
+  ],
+  "nag": [
+    "{late} overdue. My eyes are glowing for a reason.",
+    "Hee-haw! {late} late. That was an alarm, not a greeting.",
+    "{late} overdue task(s). I'm not stubborn, you are.",
+    "My sensors say {late} late. My sensors are never wrong."
+  ],
+  "done": [
+    "All done! Rewarding myself with a fresh battery.",
+    "Empty list. Suspicious. Did you cheat? No? Hee-haw!",
+    "Nothing left. I'm going to stand here looking heroic."
+  ],
+  "happy": [
+    "Checked! Beep boop, that felt great.",
+    "One down. Tail wagging at full RPM.",
+    "Nice. Adding that to my memory banks.",
+    "Done! I'd high-five you if I had fingers."
+  ],
+  "wave": [
+    "Hi! I'm Jahshy. Give me something to carry.",
+    "Empty list. Type something below and I'll guard it."
+  ]
+}

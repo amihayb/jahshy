@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' 'unsafe-inline' file:; script-src 'self' file:">
+<title>Jahshy · Tasks</title>
+<link rel="stylesheet" href="./panel.css">
+</head>
+<body>
+<main id="panel" class="panel">
+  <header class="head">
+    <img id="pose" class="pose" alt="Jahshy">
+    <div class="head-text">
+      <div class="list-row">
+        <label class="sr" for="list">List</label>
+        <select id="list" class="list-pick"></select>
+      </div>
+      <p id="line" class="line" aria-live="polite"></p>
+    </div>
+    <div class="head-btns">
+      <button id="web" class="icon-btn" type="button" title="Open b-list in the browser" aria-label="Open b-list in the browser">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="close" class="icon-btn" type="button" title="Hide (Jahshy stays in the tray)" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="list-body" class="scroll" role="list"></div>
+  <div id="detail" class="scroll detail" hidden></div>
+
+  <form id="add" class="add">
+    <label class="sr" for="new-title">New task</label>
+    <input id="new-title" type="text" placeholder="Add a task... (#tag works)" autocomplete="off" maxlength="300" dir="auto">
+    <button class="btn primary" type="submit">Add</button>
+  </form>
+  <p id="status" class="status"></p>
+</main>
+<script src="./panel.js"></script>
+</body>
+</html>
