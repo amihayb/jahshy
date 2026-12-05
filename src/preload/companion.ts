@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { CompanionApi, CompanionState } from "../shared/types";
+import type { CompanionApi, CompanionState, DropData } from "../shared/types";
 
 const send = (ch: string, ...args: unknown[]) => ipcRenderer.send(`companion:${ch}`, ...args);
 
@@ -13,6 +13,8 @@ const api: CompanionApi = {
   dblclick: () => send("dblclick"),
   menu: () => send("menu"),
   quiet: () => send("quiet"),
+  drop: (d: DropData, shift: boolean) => send("drop", d, shift),
+  bubble: () => send("bubble"),
 };
 
 contextBridge.exposeInMainWorld("jahshyCompanion", api);

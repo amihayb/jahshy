@@ -21,6 +21,8 @@ export interface CustomCard {
   pose: string;
   buttons: CardData["buttons"];
   onAct(a: string): void;
+  /** Shows even while cards are held (full screen, a call): a meeting heads-up can't wait. */
+  urgent?: boolean;
 }
 
 type Shown = { mode: "remind"; item: Item } | { mode: "missed"; items: Item[] } | { mode: "custom"; card: CustomCard };
@@ -50,6 +52,8 @@ export interface CardDeps {
   done(id: string): void;
   snooze(id: string, until: number): void;
   open(id: string | null): void;
+  /** A card just came up on screen (any kind). */
+  popped?(): void;
 }
 
 export class Cards {
@@ -105,17 +109,18 @@ export class Cards {
     const same = (s: Shown | null) => s?.mode === "custom" && s.card.tag === card.tag;
     this.queue = this.queue.filter((s) => !same(s));
     const entry: Shown = { mode: "custom", card };
+    const held = this.d.held() && !card.urgent;
     if (same(this.current)) {
       this.current = entry;
       this.show();
-    } else if (first && this.current && !this.d.held()) {
+    } else if (first && this.current && !held) {
       this.queue.unshift(this.current);
       this.current = entry;
       this.show();
     } else {
       if (first) this.queue.unshift(entry);
       else this.queue.push(entry);
-      if (!this.current && !this.d.held()) this.next();
+      if (!this.current && !held) this.next();
       else this.push(); // "+N more"
     }
   }
@@ -141,7 +146,9 @@ export class Cards {
   }
 
   private next(): void {
-    this.current = this.d.held() ? null : (this.queue.shift() ?? null);
+    // While held, only an urgent card (meeting heads-up) comes out.
+    const i = this.d.held() ? this.queue.findIndex((s) => s.mode === "custom" && !!s.card.urgent) : 0;
+    this.current = i >= 0 ? (this.queue.splice(i, 1)[0] ?? null) : null;
     if (!this.current) {
       this.win?.destroy();
       this.win = null;
@@ -170,6 +177,7 @@ export class Cards {
   }
 
   private show(): void {
+    this.d.popped?.();
     if (this.win && !this.win.isDestroyed()) {
       this.push();
       this.win.showInactive();

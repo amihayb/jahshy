@@ -1,10 +1,10 @@
 // Jahshy on the desktop: a small always-on-top window with the figure, always in the bottom-right corner.
-// Click: he talks. Double-click: your tasks. Right-click: menu.
+// Click: he talks. Double-click: your tasks. Right-click: menu. Drop text on him: it goes to the Inbox note (inbox.ts).
 //
 // Built so Nibbi's click bug can't happen here: his window is never click-through (no setIgnoreMouseEvents)
 // and never non-focusable. Instead it is only as big as he is, and grows for a moment when he talks.
 import { BrowserWindow, ipcMain, Menu, screen, type MenuItemConstructorOptions } from "electron";
-import type { CompanionState } from "../shared/types";
+import type { CompanionState, DropData } from "../shared/types";
 import { log } from "./log";
 
 export const COMPANION_SIZE = { w: 132, h: 136 };
@@ -21,6 +21,8 @@ export interface CompanionDeps {
   line(): string;
   open(): void;
   menu(): MenuItemConstructorOptions[];
+  /** Something dropped on him (shift: as a task). */
+  drop(d: DropData, shift: boolean): void;
 }
 
 /** His box (the small window) on the primary screen: bottom-right corner. */
@@ -34,6 +36,8 @@ export class Companion {
   private big = false;
   private away = false;
   private lastKey = "";
+  /** What clicking the current speech bubble does (e.g. open the Inbox). */
+  private bubbleAction: (() => void) | null = null;
 
   constructor(private d: CompanionDeps) {
     const mine = (e: Electron.IpcMainEvent) => !!this.win && !this.win.isDestroyed() && e.sender === this.win.webContents;
@@ -44,7 +48,23 @@ export class Companion {
       if (!mine(e)) return;
       Menu.buildFromTemplate(this.d.menu()).popup({ window: this.win! });
     });
-    ipcMain.on("companion:quiet", (e) => mine(e) && this.resize(false));
+    ipcMain.on("companion:quiet", (e) => {
+      if (!mine(e)) return;
+      this.bubbleAction = null;
+      this.resize(false);
+    });
+    ipcMain.on("companion:drop", (e, d: DropData, shift: boolean) => {
+      if (!mine(e) || !d || typeof d !== "object") return;
+      const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 200_000) : "");
+      const files = Array.isArray(d.files) ? d.files.filter((f) => typeof f === "string").slice(0, 50) : [];
+      this.d.drop({ text: str(d.text), html: str(d.html), uriList: str(d.uriList), files }, !!shift);
+    });
+    ipcMain.on("companion:bubble", (e) => {
+      if (!mine(e)) return;
+      const act = this.bubbleAction;
+      this.bubbleAction = null;
+      act?.();
+    });
     // Screen size or taskbar changed: back to the corner.
     const replace = () => this.place();
     screen.on("display-metrics-changed", replace);
@@ -86,8 +106,10 @@ export class Companion {
     this.win.webContents.send("companion:state", s);
   }
 
-  say(text: string): void {
+  /** onClick: what clicking the bubble does (else it just closes). */
+  say(text: string, onClick?: () => void): void {
     if (!text || !this.win || this.win.isDestroyed() || !this.win.isVisible()) return;
+    this.bubbleAction = onClick ?? null;
     this.resize(true);
     this.win.webContents.send("companion:say", text);
   }

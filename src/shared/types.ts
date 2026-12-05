@@ -412,6 +412,18 @@ export interface CompanionApi {
   dblclick(): void;
   menu(): void;
   quiet(): void;
+  /** Something dragged onto him; shift: make it a task. */
+  drop(d: DropData, shift: boolean): void;
+  /** The speech bubble was clicked (e.g. "Saved to Inbox" opens the note). */
+  bubble(): void;
+}
+
+/** What was dropped on Jahshy, as the drag carried it. */
+export interface DropData {
+  text?: string;
+  html?: string;
+  uriList?: string;
+  files?: string[];
 }
 
 export interface Celebration {

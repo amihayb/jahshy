@@ -46,6 +46,8 @@ export interface Settings {
   /** The panel shows tasks or one note, and which note. */
   panelMode: "tasks" | "notes";
   panelNoteId: string;
+  /** The note text dropped on Jahshy goes to ("📥 Inbox"; found by its title if this one is gone). */
+  inboxNoteId: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pausedUntil: 0,
   panelMode: "tasks",
   panelNoteId: "",
+  inboxNoteId: "",
 };
 
 const file = () => join(app.getPath("userData"), "settings.json");

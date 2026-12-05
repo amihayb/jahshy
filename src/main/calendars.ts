@@ -96,6 +96,8 @@ export class Calendars {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const evs = parseIcs(await res.text(), from, to).map((e) => ({ ...e, key: `${f.id}:${e.key}`, color }));
         perFeed.push(evs);
+        // Log when a feed starts working (first sync, or back after failing), not every 15 minutes.
+        if (!this.state.get(f.id)?.ok) log(`calendar "${f.name}": synced, ${evs.length} events`);
         this.state.set(f.id, { ok: true, error: "", count: evs.length });
       } catch (e) {
         // Only the feed's name in the log, never its link.

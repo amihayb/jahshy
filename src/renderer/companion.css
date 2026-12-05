@@ -25,3 +25,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; background: #262626;
   border-right: 1px solid #4A4A4A; border-bottom: 1px solid #4A4A4A; transform: translateX(-50%) rotate(45deg); }
 .bubble::after { left: var(--tail, 50%); }
+/* Something dragged over him: he leans in, ready to catch it. */
+.dropping .fig img { transform: translateY(-6px) scale(1.06); filter: drop-shadow(0 0 10px rgba(79,195,181,.9)) drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+.dropping .fig::after { content: "+"; position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; border-radius: 50%;
+  background: #4FC3B5; color: #1B1B1B; font: 700 18px/24px 'Segoe UI', system-ui, sans-serif; text-align: center; pointer-events: none; }

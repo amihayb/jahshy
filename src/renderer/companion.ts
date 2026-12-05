@@ -45,7 +45,10 @@ function hush(): void {
   bubble.classList.remove("on");
   window.setTimeout(() => api.quiet(), 220);
 }
-bubble.addEventListener("click", hush);
+bubble.addEventListener("click", () => {
+  api.bubble();
+  hush();
+});
 
 // ---- mouse: click, double-click, right-click (he stays in his corner) ----------------------------
 let clickTimer: number | undefined;
@@ -61,6 +64,40 @@ fig.addEventListener("dblclick", () => {
 document.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   api.menu();
+});
+
+// ---- drop: text, links and images dragged onto him go to the Inbox note (Shift: a new task) ----------
+// Every drag is caught here, so a dropped file or link never opens inside his window.
+let dragDepth = 0;
+const dragging = (on: boolean) => document.body.classList.toggle("dropping", on);
+document.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragDepth++;
+  dragging(true);
+});
+document.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+});
+document.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) dragging(false);
+});
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0;
+  dragging(false);
+  const dt = e.dataTransfer;
+  if (!dt) return;
+  api.drop(
+    {
+      text: dt.getData("text/plain"),
+      html: dt.getData("text/html"),
+      uriList: dt.getData("text/uri-list"),
+      files: Array.from(dt.files ?? []).map((f) => f.name),
+    },
+    e.shiftKey,
+  );
 });
 
 api.onState((s) => {

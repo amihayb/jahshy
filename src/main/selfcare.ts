@@ -1,19 +1,19 @@
-// Self-care reminders (water, breathe, move, mindful, meditate): the scheduler from Nibbi, plus quiet hours and pause.
+// Self-care reminders (water, breathe, move, mindful, meditate), plus quiet hours and pause.
 // Pure (no Electron), tested in test/selfcare.test.ts. Time only counts while you're at the PC and not paused.
+// One timer for all of them: a card every random 20-40 min of PC time, rotating through the types you have on.
 
 export type SelfCare = "water" | "breathe" | "mindful" | "meditate" | "move";
 export const SELF_CARE: SelfCare[] = ["water", "move", "mindful", "breathe", "meditate"];
 export type Action = "completed" | "snoozed" | "dismissed";
 
-/** ms of active time between reminders, per type. */
-export type Intervals = Record<SelfCare, number>;
-
 export interface SchedulerConfig {
-  intervals: Intervals;
-  /** First reminder of each type comes after this much active time (spreads them out). */
-  initialDelays: Intervals;
-  /** Minimum time between two cards, in ms (wall-clock). */
+  /** Active time until the next card: random between these (ms). */
+  minGapMs: number;
+  maxGapMs: number;
+  /** Minimum wall time after a card closes before the next one. */
   spacingMs: number;
+  /** Once any card pops (self-care, a task reminder, focus), no self-care card pops for this long (wall ms). */
+  popGapMs: number;
 }
 
 export interface DueReminder {
@@ -21,8 +21,8 @@ export interface DueReminder {
   type: SelfCare;
 }
 
-/** Higher number = shown first when several are due. */
-const PRIORITY: Record<SelfCare, number> = { meditate: 5, move: 4, breathe: 3, mindful: 2, water: 1 };
+/** How often each type comes up in the rotation (water most, meditate least). */
+export const WEIGHTS: Record<SelfCare, number> = { water: 4, move: 3, mindful: 3, breathe: 2, meditate: 1 };
 
 export interface PresenceState {
   away: boolean; // idle past the threshold, or locked
@@ -30,35 +30,67 @@ export interface PresenceState {
 }
 
 export class Scheduler {
-  private remaining: Record<SelfCare, number>;
-  private due = new Set<SelfCare>();
+  /** Active ms until the next card. */
+  private remaining: number;
+  private due = false;
+  /** A snoozed type comes back as itself. */
+  private comeBack: SelfCare | null = null;
+  /** "Remind me now" from the tray. */
+  private forced: SelfCare | null = null;
+  private last: SelfCare | null = null;
   private showing: DueReminder | null = null;
   private lastCardClosedAt = -Infinity;
+  private lastPopAt = -Infinity;
   private nextId = 1;
-  /** Types switched off: their timers stop and they never show. */
+  /** Types switched off: they never show. */
   private off: (type: SelfCare) => boolean = () => false;
 
-  constructor(private cfg: SchedulerConfig) {
-    this.remaining = { ...cfg.initialDelays };
+  constructor(
+    private cfg: SchedulerConfig,
+    private rand: () => number = Math.random,
+  ) {
+    this.remaining = this.randomGap();
+  }
+
+  private randomGap(): number {
+    return this.cfg.minGapMs + this.rand() * (this.cfg.maxGapMs - this.cfg.minGapMs);
   }
 
   setConfig(cfg: SchedulerConfig): void {
-    // Keep progress: cap each remaining time at the new interval.
-    for (const t of SELF_CARE) this.remaining[t] = Math.min(this.remaining[t], cfg.intervals[t]);
     this.cfg = cfg;
+    this.remaining = Math.min(this.remaining, cfg.maxGapMs);
   }
 
   setOff(fn: (type: SelfCare) => boolean): void {
     this.off = fn;
   }
 
+  /** Some card just popped up (a task reminder, focus, self-care): self-care waits popGapMs after it. */
+  notePop(nowWallMs: number): void {
+    this.lastPopAt = nowWallMs;
+  }
+
   get current(): DueReminder | null {
     return this.showing;
   }
 
-  /** Remaining active ms until each type is due (0 when already due). */
-  get timers(): Record<SelfCare, number> {
-    return { ...this.remaining };
+  /** Active ms until the next card (0 when one is waiting to show). */
+  get timeLeft(): number {
+    return this.due ? 0 : this.remaining;
+  }
+
+  /** Pick the next type: weighted random among the types that are on, not the same as last time. */
+  private pick(): SelfCare | null {
+    let pool = SELF_CARE.filter((t) => !this.off(t));
+    if (pool.length > 1) pool = pool.filter((t) => t !== this.last);
+    if (!pool.length) return null;
+    const total = pool.reduce((n, t) => n + WEIGHTS[t], 0);
+    let r = this.rand() * total;
+    for (const t of pool) {
+      r -= WEIGHTS[t];
+      if (r < 0) return t;
+    }
+    return pool[pool.length - 1];
   }
 
   /**
@@ -66,27 +98,33 @@ export class Scheduler {
    * `dtMs` is the wall time since the last tick; it only counts when present and not paused.
    */
   tick(dtMs: number, nowWallMs: number, presence: PresenceState & { paused: boolean }): DueReminder | null {
-    if (!presence.paused && !presence.away) {
-      for (const t of SELF_CARE) {
-        // A reminder whose card is on screen doesn't count down: its timer restarts when you answer.
-        if (this.due.has(t) || this.showing?.type === t || this.off(t)) continue;
-        this.remaining[t] -= dtMs;
-        if (this.remaining[t] <= 0) {
-          this.remaining[t] = 0;
-          this.due.add(t);
-        }
+    if (!presence.paused && !presence.away && !this.showing && !this.due) {
+      this.remaining -= dtMs;
+      if (this.remaining <= 0) {
+        this.remaining = 0;
+        this.due = true;
       }
     }
-    for (const t of [...this.due]) if (this.off(t)) this.due.delete(t);
+    if (this.comeBack && this.off(this.comeBack)) this.comeBack = null;
+    if (this.forced && this.off(this.forced)) this.forced = null;
 
     if (this.showing || presence.paused || presence.away || presence.busy) return null;
-    if (nowWallMs - this.lastCardClosedAt < this.cfg.spacingMs) return null;
-    if (this.due.size === 0) return null;
-
-    const type = [...this.due].sort((a, b) => PRIORITY[b] - PRIORITY[a])[0];
-    this.due.delete(type);
+    let type: SelfCare | null = null;
+    if (this.forced) {
+      type = this.forced;
+      this.forced = null;
+    } else {
+      if (!this.due) return null;
+      if (nowWallMs - this.lastCardClosedAt < this.cfg.spacingMs) return null;
+      if (nowWallMs - this.lastPopAt < this.cfg.popGapMs) return null;
+      type = this.comeBack ?? this.pick();
+      if (!type) return null; // everything switched off: stays due
+      this.due = false;
+      this.comeBack = null;
+    }
     const reminder: DueReminder = { id: this.nextId++, type };
     this.showing = reminder;
+    this.lastPopAt = nowWallMs;
     return reminder;
   }
 
@@ -96,33 +134,37 @@ export class Scheduler {
     if (!r || r.id !== id) return;
     this.showing = null;
     this.lastCardClosedAt = nowWallMs;
-    this.due.delete(r.type);
-    this.remaining[r.type] = action === "snoozed" ? snoozeMs : this.cfg.intervals[r.type];
+    this.due = false;
+    if (action === "snoozed") {
+      this.comeBack = r.type;
+      this.remaining = snoozeMs;
+    } else {
+      this.last = r.type;
+      this.remaining = this.randomGap();
+    }
   }
 
-  /** Make a type due right away (tray "remind me now" / testing). */
+  /** Show this type right away (tray "remind me now" / testing). */
   triggerNow(type: SelfCare): void {
-    this.remaining[type] = 0;
-    this.due.add(type);
-    this.lastCardClosedAt = -Infinity;
+    this.forced = type;
   }
 }
 
 const MIN = 60_000;
 
 export const NORMAL_CONFIG: SchedulerConfig = {
-  // Water every 30 min, move and mindfulness every hour, breathing every 3 h, meditation every 4 h.
-  intervals: { water: 30 * MIN, move: 60 * MIN, mindful: 60 * MIN, breathe: 180 * MIN, meditate: 240 * MIN },
-  // First reminders are staggered so they don't all arrive together.
-  initialDelays: { water: 30 * MIN, move: 45 * MIN, mindful: 15 * MIN, breathe: 100 * MIN, meditate: 200 * MIN },
+  minGapMs: 20 * MIN,
+  maxGapMs: 40 * MIN,
   spacingMs: 5 * MIN,
+  popGapMs: 20 * MIN,
 };
 
 /** Fast timers so you can try everything in a few minutes. */
 export const TEST_CONFIG: SchedulerConfig = {
-  intervals: { water: 1 * MIN, move: 1.5 * MIN, mindful: 2 * MIN, breathe: 3 * MIN, meditate: 4 * MIN },
-  initialDelays: { water: 0.25 * MIN, move: 0.75 * MIN, mindful: 1 * MIN, breathe: 2 * MIN, meditate: 3 * MIN },
-  spacingMs: 15_000,
+  minGapMs: 0.5 * MIN,
+  maxGapMs: 1 * MIN,
+  spacingMs: 10_000,
+  popGapMs: 20_000,
 };
 
 // ---- quiet hours and pause -----------------------------------------------------------------------

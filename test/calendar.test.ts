@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agenda, dayBlocks, weekDays, feedSource, mergeEvents, monthGrid, newEventUrl, parseIcs, validFeedUrl, type CalEvent } from "../src/main/calendar-logic";
+import { agenda, dayBlocks, headsUpDue, weekDays, feedSource, mergeEvents, monthGrid, newEventUrl, parseIcs, validFeedUrl, type CalEvent } from "../src/main/calendar-logic";
 
 const ICS = `BEGIN:VCALENDAR
 VERSION:2.0
@@ -105,4 +105,14 @@ test("week: Sunday first, all-day events and due tasks on top", () => {
   assert.equal(w[3].today && w[3].selected, true);
   assert.deepEqual(w[5].allDay.map((c) => [c.title, c.task]), [["Trip", false], ["Pay rent", true]]);
   assert.deepEqual(w[5].timed.map((b) => [b.title, b.color]), [["Call", "#C9A7FF"]]);
+});
+
+test("headsUpDue: timed busy event within the lead time, once", () => {
+  const now = Date.UTC(2026, 11, 3, 9, 0);
+  const ev = (key: string, inMin: number, extra: Partial<CalEvent> = {}): CalEvent =>
+    ({ key, title: key, start: now + inMin * 60_000, end: now + (inMin + 30) * 60_000, allDay: false, free: false, ...extra }) as CalEvent;
+  const events = [ev("allday", 5, { allDay: true }), ev("free", 5, { free: true }), ev("soon", 8), ev("later", 30)];
+  assert.equal(headsUpDue(events, now, 10, new Set())?.key, "soon");
+  assert.equal(headsUpDue(events, now, 10, new Set(["soon"])), null);
+  assert.equal(headsUpDue([ev("started", -1)], now, 10, new Set()), null);
 });

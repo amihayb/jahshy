@@ -22,11 +22,13 @@ import { autoUpdater } from "electron-updater";
 import { pruneSeen } from "./reminders";
 import { Calendars } from "./calendars";
 import { calendarView, sampleEvents, todayView } from "./dashboard";
-import { newEventUrl } from "./calendar-logic";
+import { fmtTime, headsUpDue, newEventUrl, type CalEvent } from "./calendar-logic";
 import { localDate } from "./view";
 import { newNoteDoc, notePatch, NOTE_MAX, orderBetween, toNotes, type NoteDoc } from "./notes";
+import { appendToInbox, backupTitle, dropNoteText, dropTaskTitle, findInbox, newInboxText, readDrop, retitle } from "./inbox";
+import { noteTitle } from "../shared/markdown";
 import { PALETTE } from "./rules";
-import type { DashData, DashPage, Mood, PanelData } from "../shared/types";
+import type { DashData, DashPage, DropData, Mood, PanelData } from "../shared/types";
 
 // Filled in by build.mjs from google-oauth.json (null when the file is missing: sample tasks).
 declare const __GOOGLE_CLIENT__: { clientId: string; clientSecret: string } | null;
@@ -364,6 +366,59 @@ function tick(): void {
   });
   if (r) showSelfCare(r.id, r.type);
   cards.check();
+  meetingTick(now);
+}
+
+// ---- meeting heads-up ---------------------------------------------------------------------------
+// A card a few minutes before each timed calendar event (Google / Outlook feeds). Shown even in full
+// screen or on a call (back-to-back meetings), but not while reminders are paused. It stays until
+// you press a button; "In 5 min" brings it back (until the meeting ends).
+const MEETING_LEAD_MIN = 10;
+const MEETING_SNOOZE_MS = 5 * 60_000;
+/** Snoozed meeting cards, back on screen at `at`. */
+let meetingSnoozes: { e: CalEvent; at: number }[] = [];
+
+function meetingTick(now: number): void {
+  // Snoozed ones come back (until the meeting is over), and stay until you press a button.
+  const due = meetingSnoozes.filter((s) => s.at <= now);
+  meetingSnoozes = meetingSnoozes.filter((s) => s.at > now);
+  for (const s of due) if (now < s.e.end) showMeeting(s.e, now);
+  if (paused(now)) return;
+  const e = headsUpDue(calendars.all(), now, MEETING_LEAD_MIN, new Set(settings.seenReminders));
+  if (!e) return;
+  // Remembered with the task reminders (key ends in "@<start ms>", so it is pruned the same way).
+  setSetting("seenReminders", pruneSeen([...settings.seenReminders, e.key], now));
+  log(`meeting: heads-up, starts in ${Math.max(1, Math.round((e.start - now) / 60_000))} min`);
+  showMeeting(e, now);
+}
+
+function meetingMeta(e: CalEvent, now: number): string {
+  const mins = Math.round(Math.abs(e.start - now) / 60_000);
+  const when = e.start > now ? `in ${Math.max(1, mins)} min` : mins < 1 ? "starting now" : `started ${mins} min ago`;
+  return `${fmtTime(e.start)}–${fmtTime(e.end)} · ${when}`;
+}
+
+function showMeeting(e: CalEvent, now: number): void {
+  cards.showCustom(
+    {
+      tag: `meeting:${e.key}`,
+      urgent: true,
+      title: e.title,
+      meta: meetingMeta(e, now),
+      line: pick("meeting") || "",
+      pose: "remind",
+      buttons: [
+        { act: "ok", label: "Got it", primary: true },
+        { act: "snooze", label: "In 5 min" },
+        { act: "calendar", label: "Calendar" },
+      ],
+      onAct: (a) => {
+        if (a === "snooze") meetingSnoozes.push({ e, at: Date.now() + MEETING_SNOOZE_MS });
+        if (a === "calendar") showDash("calendar");
+      },
+    },
+    true,
+  );
 }
 
 function showSelfCare(id: number, type: SelfCare): void {
@@ -822,6 +877,59 @@ for (const view of ["panel", "dash"] as const) {
     lastDeletedNote = null;
   });
 }
+// Drop on Jahshy (inbox.ts): the text goes to the end of "📥 Inbox", or with Shift becomes a task on the panel's list.
+function openNoteInPanel(id: string): void {
+  setSetting("panelMode", "notes");
+  setSetting("panelNoteId", id);
+  showPanel();
+}
+function dropOnJahshy(d: DropData, shift: boolean): void {
+  const x = readDrop(d);
+  if (!x) return companion.say("Nothing I can keep there. Try some text or a link.");
+  if (source.state() !== "ready" && !source.sample) return companion.say("Sign in first, then I'll hold on to that for you.");
+  happyUntil = Date.now() + HAPPY_MS;
+  companion.push();
+  if (shift) {
+    const listId = currentListId("panel");
+    const title = dropTaskTitle(x);
+    const list = toLists(source.listDocs()).find((l) => l.id === listId);
+    if (!list || !title) return companion.say("I couldn't find a list for that task.");
+    actions.add(listId, title);
+    return companion.say(`Added to ${list.name} ✓`, () => {
+      setSetting("panelMode", "tasks");
+      showPanel();
+    });
+  }
+  const add = dropNoteText(x);
+  const docs = source.noteDocs();
+  const now = Date.now();
+  const me = source.myName();
+  const newInbox = () => {
+    const id = randomUUID();
+    const email = source.user().toLowerCase();
+    source.setNote(id, newNoteDoc(source.noteDocs().size, source.uid() ?? "", email, me, now, newInboxText(add, NOTE_MAX)));
+    return id;
+  };
+  let id = findInbox(docs, settings.inboxNoteId);
+  let line = "Saved to your Inbox ✓";
+  if (!id) id = newInbox();
+  else {
+    const text = docs.get(id)?.text ?? "";
+    const next = appendToInbox(text, add, NOTE_MAX);
+    if (next !== null) source.writeNote(id, notePatch({ text: next }, me, now));
+    else {
+      // Full: this one becomes a backup, a fresh Inbox takes the drop.
+      const backup = backupTitle([...docs.values()].map((n) => noteTitle(n.text ?? "")));
+      source.writeNote(id, notePatch({ text: retitle(text, backup) }, me, now));
+      id = newInbox();
+      line = `Inbox was full, so I saved it as “${backup}” and started a new Inbox ✓`;
+    }
+  }
+  setSetting("inboxNoteId", id);
+  const noteId = id;
+  companion.say(line, () => openNoteInPanel(noteId));
+}
+
 // Panel: Tasks or Notes, and which note.
 ipcMain.on("panel:setMode", (_e, mode: string) => {
   setSetting("panelMode", mode === "notes" ? "notes" : "tasks");
@@ -1031,6 +1139,7 @@ app.whenReady().then(() => {
         detailIds.panel = id;
         showPanel();
       },
+      popped: () => scheduler?.notePop(Date.now()),
     });
     // Reminders: check every 15 s (also catches up after the PC sleeps), and remember we were running.
     scheduler = new Scheduler(testMode() ? TEST_CONFIG : NORMAL_CONFIG);
@@ -1069,6 +1178,7 @@ app.whenReady().then(() => {
         { type: "separator" },
         { label: "Hide Jahshy", click: () => setCompanionOn(false) },
       ],
+      drop: dropOnJahshy,
     });
     // Happy pose ends by itself; his window needs to hear about it.
     setInterval(() => companion.push(), 2000);

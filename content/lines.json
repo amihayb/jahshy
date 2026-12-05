@@ -38,6 +38,11 @@
     "Hee-haw! You asked me to poke you. Poke.",
     "Cargo check: this one is due now."
   ],
+  "meeting": [
+    "Meeting coming up. Grab water, I'll guard the desk.",
+    "Heads up! Calendar says you're wanted soon.",
+    "Clip-clop, meeting time is close. Wrap up what you're on."
+  ],
   "remindNag": [
     "Still waiting. I can stand here all day. I'm a donkey.",
     "Ahem. My eyes are glowing for a reason.",

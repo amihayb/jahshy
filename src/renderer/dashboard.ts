@@ -399,9 +399,9 @@ function renderSettings(d: DashData): void {
       <select id="focus-preset" aria-label="Focus length">${[["25/5", "25 min focus · 5 min break"], ["50/10", "50 min focus · 10 min break"], ["90/15", "90 min focus · 15 min break"]]
         .map(([k, v]) => `<option value="${k}"${k === s.focusPreset ? " selected" : ""}>${v}</option>`)
         .join("")}</select></div>` +
-    (s.testMode ? `<p class="muted small test-note">Test mode is on (tray menu): focus rounds take about a minute, self-care cards come every minute or two.</p>` : "");
+    (s.testMode ? `<p class="muted small test-note">Test mode is on (tray menu): focus rounds take about a minute, a self-care card comes every 30 to 60 seconds.</p>` : "");
   $("set-care").innerHTML =
-    sw("selfCare", s.selfCareOn, "Self-care reminders", "Water, moving, resting your eyes, breathing, meditating. Time only counts while you're at the PC.") +
+    sw("selfCare", s.selfCareOn, "Self-care reminders", "One card every 20 to 40 minutes, taking turns between the ones you pick below. Time only counts while you're at the PC.") +
     `<div class="care-types ${s.selfCareOn ? "" : "off"}">${s.selfCare
       .map((c) => `<button class="care-chip ${c.on ? "on" : ""}" type="button" data-act="careType" data-type="${esc(c.id)}" aria-pressed="${c.on}" ${s.selfCareOn ? "" : "disabled"}>${esc(c.name)}</button>`)
       .join("")}</div>`;
