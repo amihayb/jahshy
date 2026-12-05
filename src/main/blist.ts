@@ -3,13 +3,14 @@
 import { randomUUID } from "node:crypto";
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as fbSignOut, type User } from "firebase/auth";
-import { collection, deleteDoc, deleteField, doc, FieldPath, getFirestore, onSnapshot, query, setDoc, where, writeBatch, type Unsubscribe } from "firebase/firestore";
+import { arrayRemove, collection, deleteDoc, deleteField, doc, FieldPath, getDoc, getFirestore, onSnapshot, query, setDoc, where, writeBatch, type Unsubscribe } from "firebase/firestore";
 import { GoogleAuth, type GoogleClient } from "./auth";
 import { firebaseConfig } from "./firebase-config";
 import { log } from "./log";
 import type { NoteDoc } from "./notes";
 import type { ItemDoc, Patch } from "./rules";
 import type { ListDoc, SourceState, TaskSource } from "./source";
+import { renamedDoneTags } from "./source";
 
 const RETRY_MS = 60_000;
 
@@ -212,12 +213,18 @@ export class BlistSource implements TaskSource {
     setDoc(doc(this.db, "lists", listId), { tags }, { merge: true }).catch(this.failSave);
   }
 
+  reviveTags(listId: string, names: string[]): void {
+    setDoc(doc(this.db, "lists", listId), { doneTags: arrayRemove(...names) }, { merge: true }).catch(this.failSave);
+  }
+
   renameTag(listId: string, from: string, to: string, itemId: string, patch: Patch): void {
-    const tags = this.lists.get(listId)?.tags ?? {};
+    const l = this.lists.get(listId);
+    const tags = l?.tags ?? {};
     const b = writeBatch(this.db);
     const listRef = doc(this.db, "lists", listId);
     b.set(listRef, { tags: { [to]: tags[to] || tags[from] } }, { merge: true });
     b.update(listRef, new FieldPath("tags", from), deleteField());
+    if (l?.doneTags?.includes(from)) b.update(listRef, { doneTags: renamedDoneTags(l, from, to) });
     for (const [iid, d] of this.items.get(listId) ?? []) {
       if (iid !== itemId && d.tags?.includes(from)) {
         b.set(doc(this.db, "lists", listId, "items", iid), { tags: [...new Set(d.tags.map((x) => (x === from ? to : x)))] }, { merge: true });
@@ -225,6 +232,25 @@ export class BlistSource implements TaskSource {
     }
     b.set(doc(this.db, "lists", listId, "items", itemId), patch, { merge: true });
     b.commit().catch((e) => this.fail("Couldn't rename", e));
+    this.renameInPrefs(listId, from, to).catch(this.failSave);
+  }
+
+  /** Your b-list favorites and top-bar tag order follow a renamed tag (as b-list renameTag). */
+  private async renameInPrefs(listId: string, from: string, to: string): Promise<void> {
+    const uid = this.uid();
+    if (!uid) return;
+    const ref = doc(this.db, "users", uid);
+    const d = (await getDoc(ref)).data() ?? {};
+    const swap = (arr: unknown): string[] | null =>
+      Array.isArray(arr) && arr.includes(from) ? [...new Set(arr.map((t: string) => (t === from ? to : t)))] : null;
+    const favs = swap(d.favs?.[listId]);
+    const order = swap(d.prefs?.tagOrder?.[listId]);
+    const hidden = swap(d.prefs?.tagHidden?.[listId]);
+    const prefs: Record<string, unknown> = {};
+    if (order) prefs.tagOrder = { [listId]: order };
+    if (hidden) prefs.tagHidden = { [listId]: hidden };
+    if (!favs && !order && !hidden) return;
+    await setDoc(ref, { ...(favs ? { favs: { [listId]: favs } } : {}), ...(order || hidden ? { prefs } : {}) }, { merge: true });
   }
 
   // ---- notes ----------------------------------------------------------------------------

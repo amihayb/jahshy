@@ -24,9 +24,14 @@ export class Actions {
     if (p && Object.keys(p).length) this.src.write(f.list, id, p);
   }
 
-  private ensureTags(listId: string, tags: string[]): void {
+  /** `had`: tags the item already carries (only newly added ones bring a done tag back). */
+  private ensureTags(listId: string, tags: string[], had: string[] = []): void {
     const add = newTagColors(this.src, listId, tags);
     if (Object.keys(add).length) this.src.addListTags(listId, add);
+    // Adding a tag marked done in b-list brings it back.
+    const done = this.src.listDocs().get(listId)?.doneTags ?? [];
+    const back = tags.filter((t) => done.includes(t) && !had.includes(t));
+    if (back.length) this.src.reviveTags(listId, back);
   }
 
   check(id: string, checked: boolean): void {
@@ -76,7 +81,7 @@ export class Actions {
     const f = this.find(id);
     if (!f) return;
     const clean = [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
-    this.ensureTags(f.list, clean);
+    this.ensureTags(f.list, clean, f.doc.tags ?? []);
     this.src.write(f.list, id, { tags: clean });
   }
 

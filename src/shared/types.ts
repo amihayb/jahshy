@@ -11,6 +11,8 @@ export interface List {
   accent: string;
   /** Tag name → colour. */
   tags: Record<string, string>;
+  /** Tags marked done in b-list: they stay on items but are no longer suggested. */
+  doneTags?: string[];
 }
 
 /** A b-list item (lists/{list}/items/{id}). Same field names as the web app. */

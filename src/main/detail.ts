@@ -45,7 +45,7 @@ export function detailView(list: List, docs: Map<string, ItemDoc>, id: string, n
     checked: !!d.checked,
     star: !!d.star,
     chips: tags.map(chip),
-    otherTags: Object.keys(list.tags).filter((t) => !tags.includes(t) && t !== d.title).map(chip),
+    otherTags: Object.keys(list.tags).filter((t) => !tags.includes(t) && t !== d.title && !(list.doneTags ?? []).includes(t)).map(chip),
     parent: !!d.parent,
     subs,
     parentOf: parentTag ? { id: parents.get(parentTag)!, title: parentTag } : null,

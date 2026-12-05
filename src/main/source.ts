@@ -13,6 +13,7 @@ export interface ListDoc {
   emoji?: string;
   accent?: string;
   tags?: Record<string, string>;
+  doneTags?: string[];
   createdAt?: number;
 }
 
@@ -40,6 +41,8 @@ export interface TaskSource {
   delete(listId: string, id: string): void;
   /** Adds tags (name → colour) to a list's tag colours. */
   addListTags(listId: string, tags: Record<string, string>): void;
+  /** Takes tags off a list's done tags: using a done tag again brings it back (b-list ensureTag). */
+  reviveTags(listId: string, names: string[]): void;
   /** Renames a tag on a list and on its items, and patches one item, together. */
   renameTag(listId: string, from: string, to: string, itemId: string, patch: Patch): void;
 
@@ -56,7 +59,7 @@ export interface TaskSource {
 export function toLists(docs: Map<string, ListDoc>): List[] {
   return [...docs.entries()]
     .sort((a, b) => (a[1].createdAt ?? 0) - (b[1].createdAt ?? 0))
-    .map(([id, d]) => ({ id, name: d.name ?? "List", emoji: d.emoji ?? "📋", accent: d.accent ?? PALETTE[0], tags: d.tags ?? {} }));
+    .map(([id, d]) => ({ id, name: d.name ?? "List", emoji: d.emoji ?? "📋", accent: d.accent ?? PALETTE[0], tags: d.tags ?? {}, doneTags: d.doneTags ?? [] }));
 }
 
 export function toItems(docs: Map<string, Map<string, ItemDoc>>): Item[] {
@@ -145,9 +148,15 @@ export class SampleSource implements TaskSource {
     if (l) l.tags = { ...(l.tags ?? {}), ...tags };
     this.changed();
   }
+  reviveTags(listId: string, names: string[]): void {
+    const l = this.lists.get(listId);
+    if (l?.doneTags) l.doneTags = l.doneTags.filter((t) => !names.includes(t));
+    this.changed();
+  }
   renameTag(listId: string, from: string, to: string, itemId: string, patch: Patch): void {
     const l = this.lists.get(listId);
     if (l?.tags) {
+      if (l.doneTags) l.doneTags = renamedDoneTags(l, from, to);
       l.tags = { ...l.tags, [to]: l.tags[to] || l.tags[from] };
       delete l.tags[from];
     }
@@ -172,6 +181,15 @@ export class SampleSource implements TaskSource {
     this.notes.delete(id);
     this.changed();
   }
+}
+
+/** A list's done tags after renaming `from` to `to` (as b-list renameTag): a done tag stays done
+ *  under its new name, unless it joins a tag that is still in use. */
+export function renamedDoneTags(l: ListDoc, from: string, to: string): string[] {
+  const done = l.doneTags ?? [];
+  if (!done.includes(from)) return done;
+  if (l.tags?.[to] && !done.includes(to)) return done.filter((t) => t !== from);
+  return [...new Set(done.map((t) => (t === from ? to : t)))];
 }
 
 /** Colours for tags a list doesn't have yet (b-list ensureTag). */

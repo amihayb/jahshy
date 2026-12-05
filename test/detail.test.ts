@@ -18,6 +18,11 @@ test("parent shows its sub-tasks, open first", () => {
   assert.deepEqual(d.otherTags.map((t) => t.name), ["home", "work"]);
 });
 
+test("done tags are not suggested", () => {
+  const d = detailView({ ...list, doneTags: ["work"] }, docs, "p", NOW)!;
+  assert.deepEqual(d.otherTags.map((t) => t.name), ["home"]);
+});
+
 test("sub-task links back to its main task", () => {
   const d = detailView(list, docs, "b", NOW)!;
   assert.deepEqual(d.parentOf, { id: "p", title: "Robot" });
